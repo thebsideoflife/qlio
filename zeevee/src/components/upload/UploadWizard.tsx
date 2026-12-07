@@ -13,8 +13,14 @@ import { addAsset, updateAssetStatus } from "@/store/assetsSlice";
 import { ArrowRight, Upload, Loader2, AlertCircle } from "lucide-react";
 import {
   getUploadCredentials,
+  updateAsset,
   type UploadCredentialsResponse,
 } from "@/services/api";
+import {
+  ASSET_CATEGORIES,
+  CATEGORY_NAMES,
+  type AssetCategory,
+} from "@/lib/assetCategory";
 import { uploadToS3 } from "@/services/s3Upload";
 import { cn } from "@/lib/utils";
 import type { AppDispatch } from "@/store/store";
@@ -25,10 +31,18 @@ const MAX_VIDEO_DURATION_SECONDS = 120 * 60;
 interface UploadWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Preselected home-page row (e.g. from that row's add tile). */
+  initialCategory?: AssetCategory | null;
 }
 
-export function UploadWizard({ open, onOpenChange }: UploadWizardProps) {
+export function UploadWizard({ open, onOpenChange, initialCategory }: UploadWizardProps) {
   const [step, setStep] = useState(1);
+  const [category, setCategory] = useState<AssetCategory | null>(initialCategory ?? null);
+  const [lastInitial, setLastInitial] = useState(initialCategory);
+  if (initialCategory !== lastInitial) {
+    setLastInitial(initialCategory);
+    if (initialCategory) setCategory(initialCategory);
+  }
   const dispatch = useDispatch<AppDispatch>();
   const [file, setFile] = useState<File | null>(null);
 
@@ -117,7 +131,12 @@ export function UploadWizard({ open, onOpenChange }: UploadWizardProps) {
         uploadProgress: 0,
       };
 
-      dispatch(addAsset(newAsset));
+      dispatch(addAsset({ ...newAsset, category }));
+      if (category) {
+        updateAsset(uploadInfo.assetId, { category }).catch((err) =>
+          console.error("Failed to set the title's type", err),
+        );
+      }
 
       // Close wizard immediately to let upload run in background
       closeWizard();
@@ -171,6 +190,7 @@ export function UploadWizard({ open, onOpenChange }: UploadWizardProps) {
       setUploadProgress("idle");
       setIsCreatingAsset(false);
       setDurationError(null);
+      setCategory(null);
     }, 300);
   };
 
@@ -242,13 +262,36 @@ export function UploadWizard({ open, onOpenChange }: UploadWizardProps) {
             <span>Upload Video</span>
           </DialogTitle>
           <p className="text-sm text-muted-foreground mt-1.5">
-            Select a video file to upload. You can create a microseries from it
-            later.
+            Pick a video and its type. You can make verticals from it once it's
+            processed.
           </p>
         </DialogHeader>
 
         <div className="py-4 min-h-[300px]">
           {renderStepContent()}
+          <div className="mt-5">
+            <p className="text-xs font-semibold text-muted-foreground mb-2">Type</p>
+            <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Type">
+              {ASSET_CATEGORIES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={category === c}
+                  onClick={() => setCategory(c)}
+                  disabled={isCreatingAsset || uploadProgress === "uploading"}
+                  className={cn(
+                    "h-9 rounded-lg border text-sm font-medium transition-colors",
+                    category === c
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border hover:bg-muted",
+                  )}
+                >
+                  {CATEGORY_NAMES[c]}
+                </button>
+              ))}
+            </div>
+          </div>
           {durationError && (
             <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-lg flex items-start gap-2">
               <AlertCircle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
@@ -261,7 +304,7 @@ export function UploadWizard({ open, onOpenChange }: UploadWizardProps) {
           <Button
             onClick={handleNext}
             disabled={
-              !file || isCreatingAsset || uploadProgress === "uploading"
+              !file || !category || isCreatingAsset || uploadProgress === "uploading"
             }
           >
             {isCreatingAsset || uploadProgress === "uploading" ? (

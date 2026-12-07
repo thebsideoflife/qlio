@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { ShowInfo } from "@/lib/showInfo";
 import type { WordEdit } from "@/remotion/captionGrouping";
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -74,6 +75,9 @@ export interface SlimAssetStatus {
   format: string;
   createdAt: string;
   updatedAt?: string;
+  /** Home-page row; null until someone picks one. */
+  category?: import("@/lib/assetCategory").AssetCategory | null;
+  series?: string;
 }
 
 export const listAssetStatuses = async (): Promise<SlimAssetStatus[]> => {
@@ -155,12 +159,32 @@ export const getAsset = async (assetId: string) => {
 
 export const updateAsset = async (
   assetId: string,
-  update: { title: string },
+  update: {
+    title?: string;
+    showInfo?: ShowInfo;
+    category?: import("@/lib/assetCategory").AssetCategory | null;
+  },
 ) => {
   const response = await axios.patch(`${API_URL}/assets/${assetId}`, update, {
     headers: getAuthHeaders(),
   });
   return response.data;
+};
+
+/** Human review: use another scored frame (usually the runner-up) as a scene's thumbnail. */
+export const chooseThumbnail = async (
+  projectId: string,
+  segmentId: string,
+  candidate: number,
+) => {
+  const response = await axios.post(
+    `${API_URL}/projects/${projectId}/thumbnail-choice`,
+    { segmentId, candidate },
+    { headers: getAuthHeaders(), timeout: 120_000 },
+  );
+  return response.data as {
+    segment: import("@/lib/segmentMetadataFingerprint").SegmentMetadataCache;
+  };
 };
 
 export const createProject = async (
@@ -317,6 +341,8 @@ export interface ProjectSummary {
   firstSegmentStartTime: number | null;
   thumbnailUrl?: string | null;
   thumbnailStale?: boolean;
+  /** Horizontal centre (0–1) of the vertical crop at the cover frame. */
+  posterFocusX?: number;
 }
 
 export const listProjects = async (
@@ -638,6 +664,13 @@ export const startExportPackage = async (
     /** For the date-time in the zip name. */
     timeZone?: string;
     metadataDocument?: unknown;
+    /** Search, targeting & AEO files to add to the zip. */
+    aeoFiles?: {
+      transcript?: boolean;
+      captions?: boolean;
+      schemaOrg?: boolean;
+      videoSitemap?: boolean;
+    };
   },
 ): Promise<ExportPackageResponse> => {
   const response = await axios.post(

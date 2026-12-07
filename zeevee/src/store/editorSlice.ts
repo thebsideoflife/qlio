@@ -86,6 +86,8 @@ interface EditorState {
   sourceFps: number | null;
   // Keyframe toggle — shows keyframe lane + framing controls
   showKeyframes: boolean;
+  /** Segment edge open in the trim lens (timeline and script both show it). Not undoable. */
+  trimTarget: { segmentId: string; edge: "start" | "end" } | null;
   // Last rendered segments - cached to avoid re-renders
   lastSegmentRenders:
     | {
@@ -100,6 +102,18 @@ interface EditorState {
   projectThumbnailUrl: string | null;
   /** IQ panel inputs — `project.metadata` generation fields. */
   generationMetadata: GenerationMetadata | null;
+  /** Whether Undo / Redo have a step to apply (history lives in historyMiddleware). */
+  history: { canUndo: boolean; canRedo: boolean };
+}
+
+/** The editable state one undo step restores. */
+export interface EditorSnapshot {
+  segments: Segment[];
+  captionSettings: CaptionSettings;
+  globalFraming: GlobalFramingSettings;
+  captions: CaptionLine[];
+  transcriptWords: TranscriptWord[];
+  selectedSegmentId: string | null;
 }
 
 /** Panel inputs stored on `project.metadata`. */
@@ -163,11 +177,13 @@ const initialState: EditorState = {
   globalFraming: DEFAULT_GLOBAL_FRAMING,
   sourceFps: null,
   showKeyframes: false,
+  trimTarget: null,
   // Last rendered segments
   lastSegmentRenders: null,
   segmentMetadata: null,
   projectThumbnailUrl: null,
   generationMetadata: null,
+  history: { canUndo: false, canRedo: false },
 };
 
 /** A transcript word as the editor shows it; `key` addresses its word edit. */
@@ -624,11 +640,17 @@ export const editorSlice = createSlice({
         markEdited(state);
       }
     },
-    addSegment: (state, action: PayloadAction<{ atTime: number }>) => {
+    addSegment: (
+      state,
+      action: PayloadAction<{ atTime: number; endTime?: number }>,
+    ) => {
       const { atTime } = action.payload;
       const defaultDuration = 60;
       const startTime = atTime;
-      const endTime = Math.min(atTime + defaultDuration, state.duration);
+      const endTime = Math.min(
+        action.payload.endTime ?? atTime + defaultDuration,
+        state.duration,
+      );
 
       // Don't add if it would be zero-length
       if (endTime <= startTime) return;
@@ -1091,6 +1113,12 @@ export const editorSlice = createSlice({
     selectKeyframe: (state, action: PayloadAction<string | null>) => {
       state.selectedKeyframeId = action.payload;
     },
+    setTrimTarget: (
+      state,
+      action: PayloadAction<{ segmentId: string; edge: "start" | "end" } | null>,
+    ) => {
+      state.trimTarget = action.payload;
+    },
     setSegmentKeyframes: (
       state,
       action: PayloadAction<{
@@ -1266,6 +1294,34 @@ export const editorSlice = createSlice({
     // Reset state when leaving editor
     resetEditor: () => initialState,
 
+    /**
+     * Put back an earlier editable state (undo / redo). Counts as an edit so
+     * autosave sends the restored cut to the server.
+     */
+    restoreEditorSnapshot: (state, action: PayloadAction<EditorSnapshot>) => {
+      const snap = action.payload;
+      state.segments = [...snap.segments].sort(byStartTime);
+      state.captionSettings = snap.captionSettings;
+      state.globalFraming = snap.globalFraming;
+      state.captions = snap.captions;
+      state.transcriptWords = snap.transcriptWords;
+      // Rebuild from the current transcript in case it reloaded since.
+      if (showingOriginalCaptions(state)) regroupOriginalCaptions(state);
+      state.selectedSegmentId =
+        snap.selectedSegmentId &&
+        state.segments.some((seg) => seg.id === snap.selectedSegmentId)
+          ? snap.selectedSegmentId
+          : null;
+      state.selectedKeyframeId = null;
+      markEdited(state);
+    },
+    setHistoryAvailability: (
+      state,
+      action: PayloadAction<{ canUndo: boolean; canRedo: boolean }>,
+    ) => {
+      state.history = action.payload;
+    },
+
     // Render tracking - per-segment renders
     setLastSegmentRenders: (
       state,
@@ -1366,11 +1422,14 @@ export const {
   // Keyframe actions
   toggleShowKeyframes,
   selectKeyframe,
+  setTrimTarget,
   setSegmentKeyframes,
   addFramingKeyframe,
   updateFramingKeyframe,
   removeFramingKeyframe,
   resetEditor,
+  restoreEditorSnapshot,
+  setHistoryAvailability,
   // Render tracking
   setLastSegmentRenders,
   clearLastSegmentRenders,

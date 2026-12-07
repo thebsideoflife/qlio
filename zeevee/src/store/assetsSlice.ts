@@ -25,6 +25,10 @@ export interface Asset {
   segments?: Segment[];
   metadata?: Record<string, unknown>;
   uploadProgress?: number;
+  /** Home-page row (movie, sports, tv, documentary); null when unset. */
+  category?: import("@/lib/assetCategory").AssetCategory | null;
+  /** Series name from show info, shown under the title. */
+  series?: string;
   processing?: {
     stage: string;
     progress: number;
@@ -178,16 +182,17 @@ export const assetsSlice = createSlice({
         for (const item of state.items) {
           // If we have a full asset (newly ready), replace entirely
           const full = fullMap.get(item.id);
+          const slim = statusMap.get(item.id);
           if (full) {
             Object.assign(item, full);
-            continue;
-          }
-
-          // Otherwise just update status fields from slim data
-          const slim = statusMap.get(item.id);
-          if (slim) {
+          } else if (slim) {
+            // Otherwise just update status fields from slim data
             item.status = slim.status as Asset["status"];
             item.title = slim.title;
+          }
+          if (slim) {
+            item.category = slim.category ?? null;
+            item.series = slim.series;
           }
         }
 
@@ -204,6 +209,8 @@ export const assetsSlice = createSlice({
               createdAt: slim.createdAt,
               size: "",
               segmentCount: 0,
+              category: slim.category ?? null,
+              series: slim.series,
             });
           }
         }

@@ -1,7 +1,9 @@
+import { normalizeAssetCategory } from "../utils/assetCategory";
 import { APIGatewayProxyHandler } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { checkAuth } from "../utils/auth";
+import { normalizeShowInfo } from "../services/show-info";
 
 const dynamoClient = new DynamoDBClient({});
 const docClient = DynamoDBDocumentClient.from(dynamoClient);
@@ -28,29 +30,70 @@ export const handler: APIGatewayProxyHandler = async (event) => {
 
     // The display name lives in the top-level `title`, which listAssetsStatus
     // reads. (It used to be written into `metadata`, so renames reverted.)
-    const { title } = JSON.parse(event.body || "{}");
-    if (typeof title !== "string" || !title.trim()) {
+    // `showInfo` (series, season, episode…) feeds AEO metadata; either field
+    // may be sent alone.
+    // `category` (movie | sports | tv | documentary, or null to clear) groups
+    // the title on the home page.
+    const body = JSON.parse(event.body || "{}") as {
+      title?: unknown;
+      showInfo?: unknown;
+      category?: unknown;
+    };
+    const hasTitle = body.title !== undefined;
+    const hasShowInfo = body.showInfo !== undefined;
+    const hasCategory = body.category !== undefined;
+    const category = hasCategory ? normalizeAssetCategory(body.category) : null;
+    if (
+      (!hasTitle && !hasShowInfo && !hasCategory) ||
+      (hasCategory && body.category !== null && !category) ||
+      (hasTitle && (typeof body.title !== "string" || !body.title.trim())) ||
+      (hasShowInfo &&
+        (body.showInfo === null || typeof body.showInfo !== "object"))
+    ) {
       return {
         statusCode: 400,
         headers: {
           "Content-Type": "application/json",
           "Access-Control-Allow-Origin": "*",
         },
-        body: JSON.stringify({ error: "A non-empty title is required" }),
+        body: JSON.stringify({
+          error: "Send a non-empty title, a showInfo object, or a category (movie, sports, tv, documentary)",
+        }),
       };
+    }
+
+    const sets = ["updatedAt = :u"];
+    const names: Record<string, string> = {};
+    const values: Record<string, unknown> = { ":u": new Date().toISOString() };
+    if (hasTitle) {
+      sets.push("#title = :t");
+      names["#title"] = "title";
+      values[":t"] = (body.title as string).trim();
+    }
+    const showInfo = hasShowInfo ? normalizeShowInfo(body.showInfo) : undefined;
+    if (showInfo) {
+      sets.push("showInfo = :s");
+      values[":s"] = showInfo;
+    }
+    const removes: string[] = [];
+    if (hasCategory) {
+      names["#cat"] = "category";
+      if (category) {
+        sets.push("#cat = :c");
+        values[":c"] = category;
+      } else {
+        removes.push("#cat");
+      }
     }
 
     await docClient.send(
       new UpdateCommand({
         TableName: TABLE_NAME,
         Key: { assetId },
-        UpdateExpression: "SET #title = :t, updatedAt = :u",
+        UpdateExpression: `SET ${sets.join(", ")}${removes.length ? ` REMOVE ${removes.join(", ")}` : ""}`,
         ConditionExpression: "attribute_exists(assetId)",
-        ExpressionAttributeNames: { "#title": "title" },
-        ExpressionAttributeValues: {
-          ":t": title.trim(),
-          ":u": new Date().toISOString(),
-        },
+        ...(Object.keys(names).length ? { ExpressionAttributeNames: names } : {}),
+        ExpressionAttributeValues: values,
       }),
     );
 
@@ -60,7 +103,11 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         "Content-Type": "application/json",
         "Access-Control-Allow-Origin": "*",
       },
-      body: JSON.stringify({ success: true }),
+      body: JSON.stringify({
+        success: true,
+        ...(showInfo ? { showInfo } : {}),
+        ...(hasCategory ? { category } : {}),
+      }),
     };
   } catch (error) {
     console.error("Error updating asset:", error);

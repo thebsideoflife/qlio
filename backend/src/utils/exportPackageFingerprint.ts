@@ -4,6 +4,12 @@ export interface ExportPackageFingerprintInput {
   includePoster?: boolean;
   projectTitle?: string;
   metadataDocument?: unknown;
+  /** Search & AEO files; absent keeps older fingerprints unchanged. */
+  aeoFiles?: unknown;
+  /** Caption inputs (word edits, language…) when captions are exported. */
+  captionRevision?: string;
+  /** Which frame each scene thumbnail is (picks, swaps); absent keeps older fingerprints. */
+  thumbnailRevision?: string;
 }
 
 export interface ExportPackageRenderRevision {
@@ -79,6 +85,10 @@ export function computeExportPackageFingerprint(
       ? hashString(JSON.stringify(stableMetadata(input.metadataDocument)))
       : null,
     revisions,
+    ...(input.aeoFiles
+      ? { aeoFiles: input.aeoFiles, captionRevision: input.captionRevision ?? null }
+      : {}),
+    ...(input.thumbnailRevision ? { thumbnailRevision: input.thumbnailRevision } : {}),
   });
   return `v4-${hashString(payload)}`;
 }

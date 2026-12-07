@@ -25,6 +25,8 @@ interface ProjectSummary {
   segmentCount: number;
   firstSegmentStartTime: number | null;
   thumbnailUrl: string | null;
+  /** Horizontal centre (0–1) of the vertical crop at the cover frame, for 9:16 posters. */
+  posterFocusX: number;
   /** True when cover frame is missing or segment bounds changed since last extract. */
   thumbnailStale: boolean;
 }
@@ -81,6 +83,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
               sortedSegments.length > 0 ? sortedSegments[0].startTime : null,
             thumbnailUrl,
             thumbnailStale,
+            posterFocusX: coverFocusX(sortedSegments),
           };
         }),
       );
@@ -120,3 +123,11 @@ export const handler: APIGatewayProxyHandler = async (event) => {
   }
 };
 
+/** Where the vertical crop sits on the cover segment (the frame the cover is taken from). */
+function coverFocusX(sorted: Segment[]): number {
+  const seg = (sorted.length >= 2 ? sorted[1] : sorted[0]) as
+    | { framing?: { focusX?: number; keyframes?: Array<{ focusX?: number }> } }
+    | undefined;
+  const x = seg?.framing?.keyframes?.[0]?.focusX ?? seg?.framing?.focusX;
+  return typeof x === "number" && Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0.5;
+}
