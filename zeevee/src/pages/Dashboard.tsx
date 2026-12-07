@@ -108,8 +108,10 @@ export default function Dashboard() {
     const matches = (...texts: Array<string | undefined>) =>
       !query || texts.some((t) => t && t.toLowerCase().includes(query));
     const byRow = new Map<RowKey, Tile[]>();
+    const titlesPerRow = new Map<RowKey, number>();
     for (const asset of assets) {
       const key: RowKey = asset.category ?? "unsorted";
+      titlesPerRow.set(key, (titlesPerRow.get(key) ?? 0) + 1);
       const list = byRow.get(key) ?? [];
       const assetRank = recent[asset.id] || new Date(asset.createdAt).getTime();
       const verticals = library.projects[asset.id];
@@ -126,10 +128,19 @@ export default function Dashboard() {
     for (const list of byRow.values()) {
       list.sort((a, b) => (a.kind === b.kind ? b.rank - a.rank : a.kind === "title" ? -1 : 1));
     }
+    // Row with the most titles first so the page always opens on something
+    // (titles are known at once, so rows don't jump while verticals load);
+    // then the most posters; ties and empty rows keep the usual order.
     const order: RowKey[] = [...ASSET_CATEGORIES, "unsorted"];
     return order
-      .map((key) => ({ key, tiles: byRow.get(key) ?? [] }))
-      .filter((row) => (query ? row.tiles.length > 0 : row.key !== "unsorted" || row.tiles.length > 0));
+      .map((key, index) => ({ key, index, tiles: byRow.get(key) ?? [] }))
+      .filter((row) => (query ? row.tiles.length > 0 : row.key !== "unsorted" || row.tiles.length > 0))
+      .sort(
+        (a, b) =>
+          (titlesPerRow.get(b.key) ?? 0) - (titlesPerRow.get(a.key) ?? 0) ||
+          b.tiles.length - a.tiles.length ||
+          a.index - b.index,
+      );
   }, [assets, library, query]);
 
   const stillLoading = assets.some((a) => isAssetReady(a) && !library.loaded(a.id));
