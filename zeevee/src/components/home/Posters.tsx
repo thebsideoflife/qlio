@@ -267,3 +267,81 @@ export function AddPoster({ label, onClick }: { label: string; onClick: () => vo
 export function PosterSkeleton() {
   return <div className={cn(POSTER_SIZE, "rounded-lg bg-muted animate-pulse")} />;
 }
+
+/**
+ * A title with verticals: one poster for the source (cover of its newest
+ * vertical), stacked when it holds several. Opening it lets you pick one.
+ */
+export function TitleGroupPoster({
+  asset,
+  projects,
+  onOpen,
+  titleActions,
+}: {
+  asset: Asset;
+  projects: ProjectSummary[];
+  onOpen: () => void;
+  titleActions: TitleActions;
+}) {
+  const cover = projects.find((p) => p.thumbnailUrl) ?? projects[0];
+  const stacked = projects.length > 1;
+  const name = asset.series || asset.title;
+  return (
+    <div className={cn(POSTER_SIZE, "group relative")}>
+      {stacked && (
+        <>
+          <div className="absolute inset-x-3 -top-1.5 h-4 rounded-t-lg bg-muted-foreground/25" aria-hidden />
+          <div className="absolute inset-x-1.5 -top-[3px] h-4 rounded-t-lg bg-muted-foreground/40" aria-hidden />
+        </>
+      )}
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={stacked ? `${name}: ${projects.length} verticals` : `Open ${projects[0]?.title || name}`}
+        className={cn(
+          "absolute inset-0 overflow-hidden rounded-lg bg-muted text-left",
+          "ring-offset-2 ring-offset-background transition-transform duration-200 ease-out",
+          "hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground",
+        )}
+      >
+        {cover?.thumbnailUrl ? (
+          <img
+            src={cover.thumbnailUrl}
+            alt=""
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover"
+            style={{ objectPosition: objectPositionFor(cover.posterFocusX) }}
+          />
+        ) : (
+          <div className="absolute inset-0 animate-pulse bg-muted" />
+        )}
+        <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+        {stacked && (
+          <span className="absolute top-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+            {projects.length} verticals
+          </span>
+        )}
+        <div className="absolute inset-x-0 bottom-0 p-3">
+          <p className="text-[13px] font-semibold leading-snug text-white line-clamp-2">
+            {stacked ? name : projects[0]?.title || "Untitled vertical"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-white/70 truncate">
+            {stacked
+              ? asset.series
+                ? asset.title
+                : `${projects.reduce((n, p) => n + p.segmentCount, 0)} clips`
+              : `${name} · ${projects[0]?.segmentCount ?? 0} ${projects[0]?.segmentCount === 1 ? "clip" : "clips"}`}
+          </p>
+        </div>
+      </button>
+      <DropdownMenu>
+        <MenuButton label={`More for ${asset.title}`} />
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuItem onSelect={onOpen}>{stacked ? "Show verticals" : "Open"}</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <TitleMenuItems asset={asset} actions={titleActions} ready />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}

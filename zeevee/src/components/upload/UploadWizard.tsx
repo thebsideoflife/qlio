@@ -271,7 +271,7 @@ export function UploadWizard({ open, onOpenChange, initialCategory }: UploadWiza
           {renderStepContent()}
           <div className="mt-5">
             <p className="text-xs font-semibold text-muted-foreground mb-2">Type</p>
-            <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Type">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2" role="radiogroup" aria-label="Type">
               {ASSET_CATEGORIES.map((c) => (
                 <button
                   key={c}

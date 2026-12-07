@@ -32,7 +32,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     // reads. (It used to be written into `metadata`, so renames reverted.)
     // `showInfo` (series, season, episode…) feeds AEO metadata; either field
     // may be sent alone.
-    // `category` (movie | sports | tv | documentary, or null to clear) groups
+    // `category` (movie | sports | tv | documentary | social, or null to clear) groups
     // the title on the home page.
     const body = JSON.parse(event.body || "{}") as {
       title?: unknown;
@@ -57,7 +57,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
           "Access-Control-Allow-Origin": "*",
         },
         body: JSON.stringify({
-          error: "Send a non-empty title, a showInfo object, or a category (movie, sports, tv, documentary)",
+          error: "Send a non-empty title, a showInfo object, or a category (movie, sports, tv, documentary, social)",
         }),
       };
     }

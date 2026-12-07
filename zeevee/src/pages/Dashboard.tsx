@@ -10,7 +10,15 @@ import type { ProjectSummary } from "@/services/api";
 import { getRecentAssets, touchRecentAsset } from "@/components/dashboard/recentAssets";
 import { ASSET_CATEGORIES, CATEGORY_LABELS, type AssetCategory } from "@/lib/assetCategory";
 import { PosterRow } from "@/components/home/PosterRow";
-import { AddPoster, PosterSkeleton, TitlePoster, VerticalPoster, type TitleActions } from "@/components/home/Posters";
+import {
+  AddPoster,
+  PosterSkeleton,
+  TitleGroupPoster,
+  TitlePoster,
+  VerticalPoster,
+  type TitleActions,
+} from "@/components/home/Posters";
+import { Plus } from "lucide-react";
 import { isAssetReady, useLibrary } from "@/components/home/useLibrary";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +32,7 @@ const ADD_LABELS: Record<AssetCategory, { first: string; more: string }> = {
   sports: { first: "Upload your first game", more: "Upload a game" },
   tv: { first: "Upload your first episode", more: "Upload an episode" },
   documentary: { first: "Upload your first documentary", more: "Upload a documentary" },
+  social: { first: "Upload your first social video", more: "Upload a social video" },
 };
 
 type RowKey = AssetCategory | "unsorted";
@@ -34,6 +43,7 @@ function openUpload(category?: AssetCategory) {
 
 type Tile =
   | { kind: "vertical"; asset: Asset; project: ProjectSummary; rank: number }
+  | { kind: "group"; asset: Asset; projects: ProjectSummary[]; rank: number }
   | { kind: "title"; asset: Asset; rank: number };
 
 export default function Dashboard() {
@@ -47,6 +57,7 @@ export default function Dashboard() {
   const [renaming, setRenaming] = useState<{ asset: Asset; project: ProjectSummary; title: string } | null>(null);
   const [deletingVertical, setDeletingVertical] = useState<{ asset: Asset; project: ProjectSummary } | null>(null);
   const [deletingTitle, setDeletingTitle] = useState<Asset | null>(null);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -116,9 +127,17 @@ export default function Dashboard() {
       const assetRank = recent[asset.id] || new Date(asset.createdAt).getTime();
       const verticals = library.projects[asset.id];
       if (verticals && verticals.length > 0) {
-        for (const p of verticals) {
-          if (!matches(p.title, asset.title, asset.series)) continue;
-          list.push({ kind: "vertical", asset, project: p, rank: assetRank + new Date(p.createdAt).getTime() / 1e6 });
+        // One poster per title; several verticals nest under it
+        const shown = matches(asset.title, asset.series)
+          ? verticals
+          : verticals.filter((p) => matches(p.title));
+        const newest = [...shown].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        );
+        if (newest.length === 1) {
+          list.push({ kind: "vertical", asset, project: newest[0], rank: assetRank });
+        } else if (newest.length > 1) {
+          list.push({ kind: "group", asset, projects: newest, rank: assetRank });
         }
       } else if (!isAssetReady(asset) || library.loaded(asset.id)) {
         if (matches(asset.title, asset.series)) list.push({ kind: "title", asset, rank: Number.MAX_SAFE_INTEGER - assetRank });
@@ -254,7 +273,10 @@ export default function Dashboard() {
 
       {rows.map((row) => {
         const label = row.key === "unsorted" ? "Needs a type" : CATEGORY_LABELS[row.key];
-        const verticalCount = row.tiles.filter((t) => t.kind === "vertical").length;
+        const verticalCount = row.tiles.reduce(
+          (n, t) => n + (t.kind === "vertical" ? 1 : t.kind === "group" ? t.projects.length : 0),
+          0,
+        );
         return (
           <PosterRow key={row.key} title={label} count={verticalCount}>
             {row.tiles.map((tile) =>
@@ -266,6 +288,14 @@ export default function Dashboard() {
                   onOpen={() => openVertical(tile.asset, tile.project.projectId)}
                   onRename={() => setRenaming({ asset: tile.asset, project: tile.project, title: tile.project.title })}
                   onDelete={() => setDeletingVertical({ asset: tile.asset, project: tile.project })}
+                  titleActions={titleActions}
+                />
+              ) : tile.kind === "group" ? (
+                <TitleGroupPoster
+                  key={tile.asset.id}
+                  asset={tile.asset}
+                  projects={tile.projects}
+                  onOpen={() => setOpenGroup(tile.asset.id)}
                   titleActions={titleActions}
                 />
               ) : (
@@ -293,6 +323,58 @@ export default function Dashboard() {
           <Loader2 className="h-3 w-3 animate-spin" /> Loading verticals
         </p>
       )}
+
+      {(() => {
+        const asset = openGroup ? assets.find((a) => a.id === openGroup) : undefined;
+        const verticals = asset
+          ? [...(library.projects[asset.id] ?? [])].sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+            )
+          : [];
+        return (
+          <Dialog open={!!asset} onOpenChange={(o) => !o && setOpenGroup(null)}>
+            <DialogContent className="sm:max-w-[760px] max-h-[85vh] flex flex-col">
+              <DialogHeader>
+                <DialogTitle className="pr-8">{asset?.series || asset?.title}</DialogTitle>
+                <p className="text-sm text-muted-foreground">
+                  {asset?.series ? `${asset.title} · ` : ""}
+                  {verticals.length} {verticals.length === 1 ? "vertical" : "verticals"}
+                </p>
+              </DialogHeader>
+              <div className="-mx-1 px-1 overflow-y-auto">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3 py-1 [&>div]:w-full">
+                  {asset &&
+                    verticals.map((p) => (
+                      <VerticalPoster
+                        key={p.projectId}
+                        project={p}
+                        asset={asset}
+                        onOpen={() => openVertical(asset, p.projectId)}
+                        onRename={() => setRenaming({ asset, project: p, title: p.title })}
+                        onDelete={() => setDeletingVertical({ asset, project: p })}
+                        titleActions={titleActions}
+                      />
+                    ))}
+                </div>
+              </div>
+              <DialogFooter>
+                <Button
+                  className="rounded-full"
+                  disabled={!asset || creatingFor === asset?.id}
+                  onClick={() => asset && titleActions.onNewVertical(asset)}
+                >
+                  {creatingFor === asset?.id ? (
+                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4 mr-1.5" />
+                  )}
+                  New vertical
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        );
+      })()}
 
       <Dialog open={!!renaming} onOpenChange={(o) => !o && setRenaming(null)}>
         <DialogContent className="sm:max-w-[400px]">
