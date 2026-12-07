@@ -51,7 +51,7 @@ export function PosterRow({
         <div
           ref={scroller}
           onScroll={measure}
-          className="flex gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory px-5 sm:px-10 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden scroll-px-5 sm:scroll-px-10"
+          className="flex gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory px-5 sm:px-10 pt-2.5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden scroll-px-5 sm:scroll-px-10"
         >
           {children}
         </div>

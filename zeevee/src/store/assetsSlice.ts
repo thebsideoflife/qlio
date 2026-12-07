@@ -25,7 +25,7 @@ export interface Asset {
   segments?: Segment[];
   metadata?: Record<string, unknown>;
   uploadProgress?: number;
-  /** Home-page row (movie, sports, tv, documentary); null when unset. */
+  /** Home-page row (movie, sports, tv, documentary, social); null when unset. */
   category?: import("@/lib/assetCategory").AssetCategory | null;
   /** Series name from show info, shown under the title. */
   series?: string;
