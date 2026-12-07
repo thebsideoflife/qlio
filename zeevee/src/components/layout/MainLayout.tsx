@@ -1,19 +1,18 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState } from "react";
 import {
   LogOut,
   KeyRound,
-  Plus,
   Search,
-  RefreshCcw,
   ChevronRight,
   Film,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ModeToggle } from "@/components/mode-toggle";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { CreateMenu } from "@/components/home/CreateMenu";
+import type { AssetCategory } from "@/lib/assetCategory";
 import { useDispatch, useSelector } from "react-redux";
-import { pollAssetStatuses } from "@/store/assetsSlice";
 import { updateProjectTitle } from "@/store/editorSlice";
 import { saveProjectTitle } from "@/lib/projectTitleSave";
 import type { RootState, AppDispatch } from "@/store/store";
@@ -52,7 +51,6 @@ export function MainLayout({ children }: MainLayoutProps) {
   // Let's rely on checking pathname.
 
   const dispatch = useDispatch<AppDispatch>();
-  const { items: assets } = useSelector((state: RootState) => state.assets);
   const { projectTitle, assetName } = useSelector(
     (state: RootState) => state.editor,
   );
@@ -67,28 +65,22 @@ export function MainLayout({ children }: MainLayoutProps) {
 
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadCategory, setUploadCategory] = useState<AssetCategory | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openUploadWith = (category: AssetCategory | null) => {
+    setUploadCategory(category);
+    setUploadOpen(true);
+  };
   const [newPassword, setNewPassword] = useState("");
-  const processingCount = useMemo(
-    () =>
-      assets.filter(
-        (a) =>
-          a.status === "processing" ||
-          a.status === "uploading" ||
-          a.status === "indexing",
-      ).length,
-    [assets],
-  );
 
-  const completedCount = useMemo(
-    () =>
-      assets.filter((a) => a.status === "completed" || a.status === "READY")
-        .length,
-    [assets],
-  );
 
   // Listen for custom event to open upload wizard from other components
   useEffect(() => {
-    const handleOpenUpload = () => setUploadOpen(true);
+    const handleOpenUpload = (e: Event) => {
+      const category = (e as CustomEvent<{ category?: AssetCategory }>).detail?.category ?? null;
+      setUploadCategory(category);
+      setUploadOpen(true);
+    };
     window.addEventListener("open-upload-wizard", handleOpenUpload);
     return () =>
       window.removeEventListener("open-upload-wizard", handleOpenUpload);
@@ -110,7 +102,12 @@ export function MainLayout({ children }: MainLayoutProps) {
 
   return (
     <div className="flex h-screen w-full flex-col bg-background text-foreground overflow-hidden">
-      <header className="flex h-14 sm:h-16 items-center justify-between border-b-2 border-border px-4 sm:px-8 bg-card gap-3 sm:gap-6">
+      <header
+        className={cn(
+          "flex h-14 sm:h-16 items-center justify-between px-4 sm:px-8 gap-3 sm:gap-6",
+          isDashboardPage ? "bg-background" : "border-b-2 border-border bg-card",
+        )}
+      >
         <Link
           to="/"
           className="flex items-center gap-3 font-bold hover:opacity-80 transition-opacity"
@@ -187,53 +184,25 @@ export function MainLayout({ children }: MainLayoutProps) {
           </>
         )}
 
-        {/* Dashboard page info and actions in header */}
+        {/* Home: search and Create, top right */}
         {isDashboardPage && (
-          <>
-            <div className="flex-1 flex items-center ml-4">
-              <div className="flex items-center gap-5 text-sm text-muted-foreground border-l-2 border-border pl-5 h-8">
-                <div>
-                  <span className="font-bold text-foreground">
-                    {assets.length}
-                  </span>{" "}
-                  <span className="font-medium">Total</span>
-                </div>
-                <div>
-                  <span className="font-bold text-foreground">
-                    {processingCount}
-                  </span>{" "}
-                  <span className="font-medium">Processing</span>
-                </div>
-                <div>
-                  <span className="font-bold text-foreground">
-                    {completedCount}
-                  </span>{" "}
-                  <span className="font-medium">Completed</span>
-                </div>
-              </div>
+          <div className="flex-1 flex items-center justify-end gap-3">
+            <div className="relative w-56 hidden md:block">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+              <Input
+                type="search"
+                aria-label="Search titles and verticals"
+                placeholder="Search"
+                value={searchParams.get("q") ?? ""}
+                onChange={(e) => {
+                  const q = e.target.value;
+                  setSearchParams(q ? { q } : {}, { replace: true });
+                }}
+                className="h-9 pl-9 rounded-full bg-muted/60 border-transparent focus-visible:border-border"
+              />
             </div>
-
-            <div className="flex items-center gap-3">
-              <div className="relative w-64 hidden lg:block">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search assets..."
-                  className="pl-10 h-10 bg-background border-2 border-border focus:border-blue-500"
-                />
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => dispatch(pollAssetStatuses())}
-              >
-                <RefreshCcw className="h-4 w-4" />
-              </Button>
-              <Button size="sm" onClick={() => setUploadOpen(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                Upload
-              </Button>
-            </div>
-          </>
+            <CreateMenu onUpload={() => openUploadWith(null)} />
+          </div>
         )}
 
         <div className="flex items-center gap-4">
@@ -295,7 +264,7 @@ export function MainLayout({ children }: MainLayoutProps) {
         </DialogContent>
       </Dialog>
 
-      <UploadWizard open={uploadOpen} onOpenChange={setUploadOpen} />
+      <UploadWizard open={uploadOpen} onOpenChange={setUploadOpen} initialCategory={uploadCategory} />
     </div>
   );
 }

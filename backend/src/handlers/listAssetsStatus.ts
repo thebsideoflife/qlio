@@ -1,3 +1,4 @@
+import { normalizeAssetCategory } from "../utils/assetCategory";
 import { APIGatewayProxyHandler } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, ScanCommand } from "@aws-sdk/lib-dynamodb";
@@ -26,7 +27,8 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         FilterExpression: "userId = :uid",
         ExpressionAttributeValues: { ":uid": userId },
         // Only fetch the fields we need
-        ProjectionExpression: "assetId, #s, title, originalName, createdAt, updatedAt, #f",
+        ProjectionExpression:
+          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo",
         ExpressionAttributeNames: {
           "#s": "status",
           "#f": "format",
@@ -47,6 +49,11 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       format: item.format,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
+      // Home-page row. Untyped titles with a season or episode read as TV.
+      category:
+        normalizeAssetCategory(item.category) ??
+        (item.showInfo && (item.showInfo.season || item.showInfo.episode) ? "tv" : null),
+      ...(item.showInfo?.series ? { series: item.showInfo.series } : {}),
     }));
 
     return {

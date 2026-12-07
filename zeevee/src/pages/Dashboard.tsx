@@ -1,202 +1,345 @@
-import { useEffect, useState, useMemo, useCallback } from "react";
-import { AssetCard } from "@/components/dashboard/AssetCard";
-import {
-  getRecentAssets,
-  touchRecentAsset,
-} from "@/components/dashboard/recentAssets";
-import { AssetCardSkeleton } from "@/components/dashboard/AssetCardSkeleton";
-import { CreateProjectModal } from "@/components/dashboard/CreateProjectModal";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import {
-  pollAssetStatuses,
-  removeAsset,
-  updateAsset,
-} from "@/store/assetsSlice";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { Loader2, Upload } from "lucide-react";
+import { pollAssetStatuses, removeAsset, updateAsset as updateAssetInStore } from "@/store/assetsSlice";
 import type { Asset } from "@/store/assetsSlice";
-import { deleteAsset } from "@/services/api";
 import type { RootState, AppDispatch } from "@/store/store";
-import { Plus } from "lucide-react";
+import { createProject, deleteAsset, deleteProject, updateAsset, updateProject } from "@/services/api";
+import type { ProjectSummary } from "@/services/api";
+import { getRecentAssets, touchRecentAsset } from "@/components/dashboard/recentAssets";
+import { ASSET_CATEGORIES, CATEGORY_LABELS, type AssetCategory } from "@/lib/assetCategory";
+import { PosterRow } from "@/components/home/PosterRow";
+import { AddPoster, PosterSkeleton, TitlePoster, VerticalPoster, type TitleActions } from "@/components/home/Posters";
+import { isAssetReady, useLibrary } from "@/components/home/useLibrary";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const TERMINAL_STATUSES = new Set(["completed", "READY", "failed"]);
 
+/** What the add tile at the end of each row uploads. */
+const ADD_LABELS: Record<AssetCategory, { first: string; more: string }> = {
+  movie: { first: "Upload your first movie", more: "Upload a movie" },
+  sports: { first: "Upload your first game", more: "Upload a game" },
+  tv: { first: "Upload your first episode", more: "Upload an episode" },
+  documentary: { first: "Upload your first documentary", more: "Upload a documentary" },
+};
+
+type RowKey = AssetCategory | "unsorted";
+
+function openUpload(category?: AssetCategory) {
+  window.dispatchEvent(new CustomEvent("open-upload-wizard", { detail: { category } }));
+}
+
+type Tile =
+  | { kind: "vertical"; asset: Asset; project: ProjectSummary; rank: number }
+  | { kind: "title"; asset: Asset; rank: number };
+
 export default function Dashboard() {
-  const [createProjectOpen, setCreateProjectOpen] = useState(false);
-  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
-  const [spotlightAssetId, setSpotlightAssetId] = useState<string | null>(null);
-  const [recencyVersion, setRecencyVersion] = useState(0);
-
   const dispatch = useDispatch<AppDispatch>();
-  const {
-    items: assets,
-    loading,
-    error,
-    initialLoadDone,
-  } = useSelector((state: RootState) => state.assets);
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const query = (params.get("q") ?? "").trim().toLowerCase();
+  const { items: assets, loading, error, initialLoadDone } = useSelector((s: RootState) => s.assets);
+  const library = useLibrary(assets);
+  const [creatingFor, setCreatingFor] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ asset: Asset; project: ProjectSummary; title: string } | null>(null);
+  const [deletingVertical, setDeletingVertical] = useState<{ asset: Asset; project: ProjectSummary } | null>(null);
+  const [deletingTitle, setDeletingTitle] = useState<Asset | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const hasNonTerminalAssets = useCallback(
-    () => assets.some((a) => !TERMINAL_STATUSES.has(a.status)),
-    [assets],
-  );
-
-  // Initial load using slim endpoint (no presigned URLs needed for dashboard)
   useEffect(() => {
     dispatch(pollAssetStatuses());
   }, [dispatch]);
 
-  // Slim polling while any asset is still processing
-  // Uses lightweight status endpoint - only fetches full asset when it becomes READY
+  // Keep polling while anything is uploading or processing
+  const anyBusy = assets.some((a) => !TERMINAL_STATUSES.has(a.status));
   useEffect(() => {
-    if (!initialLoadDone || !hasNonTerminalAssets()) return;
-    const interval = setInterval(() => {
-      dispatch(pollAssetStatuses());
-    }, 15_000);
+    if (!initialLoadDone || !anyBusy) return;
+    const interval = setInterval(() => dispatch(pollAssetStatuses()), 15_000);
     return () => clearInterval(interval);
-  }, [dispatch, initialLoadDone, hasNonTerminalAssets]);
+  }, [dispatch, initialLoadDone, anyBusy]);
 
-  // Helper: touch recency + trigger re-sort
-  const touchAndReorder = (assetId: string) => {
-    touchRecentAsset(assetId);
-    setRecencyVersion((v) => v + 1);
-  };
+  const openVertical = useCallback(
+    (asset: Asset, projectId: string) => {
+      touchRecentAsset(asset.id);
+      navigate(`/editor/${projectId}`);
+    },
+    [navigate],
+  );
 
-  // Sort assets by recency (most recently accessed first, then by createdAt)
-  const sortedAssets = useMemo(() => {
+  const titleActions: TitleActions = useMemo(
+    () => ({
+      onNewVertical: async (asset) => {
+        if (!isAssetReady(asset)) return;
+        setCreatingFor(asset.id);
+        try {
+          const result = await createProject(asset.id, {});
+          if (result?.projectId) openVertical(asset, result.projectId);
+        } catch (err) {
+          console.error("Failed to create vertical:", err);
+          setActionError("Couldn't create the vertical. Try again.");
+        } finally {
+          setCreatingFor(null);
+        }
+      },
+      onSetCategory: async (asset, category) => {
+        const previous = asset.category ?? null;
+        dispatch(updateAssetInStore({ id: asset.id, updates: { category } }));
+        try {
+          await updateAsset(asset.id, { category });
+        } catch (err) {
+          console.error("Failed to change type:", err);
+          dispatch(updateAssetInStore({ id: asset.id, updates: { category: previous } }));
+          setActionError("Couldn't change the type. Try again.");
+        }
+      },
+      onDeleteTitle: (asset) => setDeletingTitle(asset),
+    }),
+    [dispatch, openVertical],
+  );
+
+  // Build the rows: per type, titles waiting for a first vertical lead (they
+  // need something from you), then verticals, most recently opened title first.
+  const rows = useMemo(() => {
     const recent = getRecentAssets();
-    return [...assets].sort((a, b) => {
-      const aTime = recent[a.id] || 0;
-      const bTime = recent[b.id] || 0;
-      if (aTime !== bTime) return bTime - aTime;
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assets, recencyVersion]);
-
-  // Default spotlight to first sorted asset
-  const spotlightAsset =
-    sortedAssets.find((a) => a.id === spotlightAssetId) ||
-    sortedAssets[0] ||
-    null;
-
-  const recentRankByAssetId = useMemo(() => {
-    const recent = getRecentAssets();
-    const ranked = Object.entries(recent)
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 3)
-      .map(([id]) => id);
-    return new Map(ranked.map((id, index) => [id, index]));
-    // recencyVersion re-reads recent assets from localStorage when it changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recencyVersion]);
-
-  const handleCreateProject = (assetId: string) => {
-    setSelectedAssetId(assetId);
-    setCreateProjectOpen(true);
-  };
-
-  const handleDeleteAsset = async (assetId: string) => {
-    try {
-      await deleteAsset(assetId);
-      dispatch(removeAsset(assetId));
-      if (spotlightAssetId === assetId) {
-        setSpotlightAssetId(null);
+    const matches = (...texts: Array<string | undefined>) =>
+      !query || texts.some((t) => t && t.toLowerCase().includes(query));
+    const byRow = new Map<RowKey, Tile[]>();
+    for (const asset of assets) {
+      const key: RowKey = asset.category ?? "unsorted";
+      const list = byRow.get(key) ?? [];
+      const assetRank = recent[asset.id] || new Date(asset.createdAt).getTime();
+      const verticals = library.projects[asset.id];
+      if (verticals && verticals.length > 0) {
+        for (const p of verticals) {
+          if (!matches(p.title, asset.title, asset.series)) continue;
+          list.push({ kind: "vertical", asset, project: p, rank: assetRank + new Date(p.createdAt).getTime() / 1e6 });
+        }
+      } else if (!isAssetReady(asset) || library.loaded(asset.id)) {
+        if (matches(asset.title, asset.series)) list.push({ kind: "title", asset, rank: Number.MAX_SAFE_INTEGER - assetRank });
       }
-    } catch (error) {
-      console.error("Failed to delete asset:", error);
+      byRow.set(key, list);
+    }
+    for (const list of byRow.values()) {
+      list.sort((a, b) => (a.kind === b.kind ? b.rank - a.rank : a.kind === "title" ? -1 : 1));
+    }
+    const order: RowKey[] = [...ASSET_CATEGORIES, "unsorted"];
+    return order
+      .map((key) => ({ key, tiles: byRow.get(key) ?? [] }))
+      .filter((row) => (query ? row.tiles.length > 0 : row.key !== "unsorted" || row.tiles.length > 0));
+  }, [assets, library, query]);
+
+  const stillLoading = assets.some((a) => isAssetReady(a) && !library.loaded(a.id));
+
+  const confirmRename = async () => {
+    if (!renaming) return;
+    const title = renaming.title.trim();
+    if (!title) return;
+    const { asset, project } = renaming;
+    library.renameProject(asset.id, project.projectId, title);
+    setRenaming(null);
+    try {
+      await updateProject(project.projectId, { title });
+    } catch (err) {
+      console.error("Failed to rename vertical:", err);
+      library.renameProject(asset.id, project.projectId, project.title);
+      setActionError("Couldn't rename the vertical. Try again.");
     }
   };
 
-  const handleUpdateAsset = (assetId: string, updates: Partial<Asset>) => {
-    dispatch(updateAsset({ id: assetId, updates }));
+  const confirmDeleteVertical = async () => {
+    if (!deletingVertical) return;
+    setBusy(true);
+    try {
+      await deleteProject(deletingVertical.project.projectId);
+      library.removeProject(deletingVertical.asset.id, deletingVertical.project.projectId);
+      setDeletingVertical(null);
+    } catch (err) {
+      console.error("Failed to delete vertical:", err);
+      setActionError("Couldn't delete the vertical. Try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return (
-    <div className="h-full p-8 overflow-y-auto">
-      {loading && assets.length === 0 ? (
-        <div className="flex gap-8">
-          <div className="w-[480px] shrink-0">
-            <AssetCardSkeleton />
+  const confirmDeleteTitle = async () => {
+    if (!deletingTitle) return;
+    setBusy(true);
+    try {
+      await deleteAsset(deletingTitle.id);
+      dispatch(removeAsset(deletingTitle.id));
+      setDeletingTitle(null);
+    } catch (err) {
+      console.error("Failed to delete title:", err);
+      setActionError("Couldn't delete the title. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading && assets.length === 0) {
+    return (
+      <div className="h-full overflow-y-auto py-8 space-y-10">
+        {[0, 1].map((r) => (
+          <div key={r} className="px-5 sm:px-10">
+            <div className="h-5 w-28 rounded bg-muted mb-3" />
+            <div className="flex gap-3 overflow-hidden">
+              {Array.from({ length: 8 }, (_, i) => (
+                <PosterSkeleton key={i} />
+              ))}
+            </div>
           </div>
-        </div>
-      ) : error ? (
-        <div className="text-center py-20 text-red-500 font-medium">
-          Error: {error}
-        </div>
-      ) : assets.length === 0 ? (
-        <div className="flex flex-col items-center justify-center h-full gap-4">
-          <p className="text-muted-foreground text-lg">No assets yet</p>
-          <button
-            onClick={() =>
-              window.dispatchEvent(new CustomEvent("open-upload-wizard"))
-            }
-            className="flex items-center gap-2 px-6 py-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold transition-all shadow-lg hover:shadow-xl"
-          >
-            <Plus className="h-5 w-5" />
-            Upload Your First Video
+        ))}
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center gap-3 text-center px-6">
+        <p className="font-medium">Your library didn't load.</p>
+        <p className="text-sm text-muted-foreground">{error}</p>
+        <Button variant="outline" size="sm" onClick={() => dispatch(pollAssetStatuses())}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  if (assets.length === 0) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center gap-4 text-center px-6">
+        <h1 className="text-2xl font-semibold tracking-tight">Start with a video</h1>
+        <p className="text-muted-foreground max-w-sm">
+          Upload a movie, game, episode or documentary. Qlio finds the moments and cuts them into verticals.
+        </p>
+        <Button size="lg" className="rounded-full" onClick={() => openUpload()}>
+          <Upload className="h-4 w-4 mr-2" />
+          Upload a video
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-full overflow-y-auto py-8 space-y-10">
+      {actionError && (
+        <div className="mx-5 sm:mx-10 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-2.5 text-sm flex items-center justify-between gap-4">
+          <span>{actionError}</span>
+          <button className="text-xs font-semibold underline" onClick={() => setActionError(null)}>
+            Dismiss
           </button>
         </div>
-      ) : (
-        <div className="flex gap-8 items-start h-full">
-          {/* Spotlight Card - Left side, larger */}
-          <div className="w-[480px] shrink-0">
-            {spotlightAsset && (
-              <AssetCard
-                key={spotlightAsset.id}
-                asset={spotlightAsset}
-                onCreateProject={handleCreateProject}
-                onDelete={handleDeleteAsset}
-                onUpdateAsset={handleUpdateAsset}
-                variant="spotlight"
-                isSelected
+      )}
+
+      {query && rows.length === 0 && (
+        <p className="px-5 sm:px-10 text-muted-foreground">
+          Nothing matches “{params.get("q")}”. Try a title, series or vertical name.
+        </p>
+      )}
+
+      {rows.map((row) => {
+        const label = row.key === "unsorted" ? "Needs a type" : CATEGORY_LABELS[row.key];
+        const verticalCount = row.tiles.filter((t) => t.kind === "vertical").length;
+        return (
+          <PosterRow key={row.key} title={label} count={verticalCount}>
+            {row.tiles.map((tile) =>
+              tile.kind === "vertical" ? (
+                <VerticalPoster
+                  key={tile.project.projectId}
+                  project={tile.project}
+                  asset={tile.asset}
+                  onOpen={() => openVertical(tile.asset, tile.project.projectId)}
+                  onRename={() => setRenaming({ asset: tile.asset, project: tile.project, title: tile.project.title })}
+                  onDelete={() => setDeletingVertical({ asset: tile.asset, project: tile.project })}
+                  titleActions={titleActions}
+                />
+              ) : (
+                <TitlePoster
+                  key={tile.asset.id}
+                  asset={tile.asset}
+                  creating={creatingFor === tile.asset.id}
+                  titleActions={titleActions}
+                />
+              ),
+            )}
+            {stillLoading && row.tiles.length === 0 && <PosterSkeleton />}
+            {!query && row.key !== "unsorted" && (
+              <AddPoster
+                label={row.tiles.length === 0 ? ADD_LABELS[row.key as AssetCategory].first : ADD_LABELS[row.key as AssetCategory].more}
+                onClick={() => openUpload(row.key as AssetCategory)}
               />
             )}
-          </div>
+          </PosterRow>
+        );
+      })}
 
-          {/* Assets - Responsive Grid on the right */}
-          {sortedAssets.length > 0 && (
-            <div className="flex-1 min-w-0">
-              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-4">
-                Assets
-              </h3>
-              <div className="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
-                {sortedAssets.map((asset) => (
-                  <div key={asset.id} className="transition-all rounded-xl">
-                    <AssetCard
-                      asset={asset}
-                      onCreateProject={handleCreateProject}
-                      onDelete={handleDeleteAsset}
-                      variant="collapsed"
-                      isRecent={recentRankByAssetId.has(asset.id)}
-                      isSelected={asset.id === spotlightAsset?.id}
-                      onSelect={() => {
-                        touchAndReorder(asset.id);
-                        setSpotlightAssetId(asset.id);
-                      }}
-                    />
-                  </div>
-                ))}
-                {/* Add Asset Button */}
-                <button
-                  onClick={() => {
-                    window.dispatchEvent(new CustomEvent("open-upload-wizard"));
-                  }}
-                  className="aspect-[4/3] rounded-xl border-2 border-dashed border-border hover:border-blue-500 bg-card/50 hover:bg-card transition-all flex flex-col items-center justify-center gap-2 text-muted-foreground hover:text-foreground"
-                >
-                  <Plus className="h-8 w-8" />
-                  <span className="text-sm font-semibold">Add Asset</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+      {stillLoading && (
+        <p className="px-5 sm:px-10 flex items-center gap-2 text-xs text-muted-foreground">
+          <Loader2 className="h-3 w-3 animate-spin" /> Loading verticals
+        </p>
       )}
 
-      {selectedAssetId && (
-        <CreateProjectModal
-          open={createProjectOpen}
-          onOpenChange={setCreateProjectOpen}
-          assetId={selectedAssetId}
-        />
-      )}
+      <Dialog open={!!renaming} onOpenChange={(o) => !o && setRenaming(null)}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>Rename vertical</DialogTitle>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={renaming?.title ?? ""}
+            onChange={(e) => renaming && setRenaming({ ...renaming, title: e.target.value })}
+            onKeyDown={(e) => e.key === "Enter" && confirmRename()}
+          />
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRenaming(null)}>
+              Cancel
+            </Button>
+            <Button onClick={confirmRename} disabled={!renaming?.title.trim()}>
+              Save name
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!deletingVertical} onOpenChange={(o) => !o && !busy && setDeletingVertical(null)}>
+        <DialogContent className="sm:max-w-[420px]">
+          <DialogHeader>
+            <DialogTitle>Delete “{deletingVertical?.project.title || "Untitled vertical"}”?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">Its clips, captions and exports go with it. The source video stays.</p>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeletingVertical(null)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={confirmDeleteVertical} disabled={busy}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete vertical"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!deletingTitle} onOpenChange={(o) => !o && !busy && setDeletingTitle(null)}>
+        <DialogContent className="sm:max-w-[420px]">
+          <DialogHeader>
+            <DialogTitle>Delete “{deletingTitle?.title}”?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This removes the source video and every vertical made from it. It can't be undone.
+          </p>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeletingTitle(null)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={confirmDeleteTitle} disabled={busy}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete title"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

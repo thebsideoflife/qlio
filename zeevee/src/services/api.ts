@@ -75,6 +75,9 @@ export interface SlimAssetStatus {
   format: string;
   createdAt: string;
   updatedAt?: string;
+  /** Home-page row; null until someone picks one. */
+  category?: import("@/lib/assetCategory").AssetCategory | null;
+  series?: string;
 }
 
 export const listAssetStatuses = async (): Promise<SlimAssetStatus[]> => {
@@ -156,7 +159,11 @@ export const getAsset = async (assetId: string) => {
 
 export const updateAsset = async (
   assetId: string,
-  update: { title?: string; showInfo?: ShowInfo },
+  update: {
+    title?: string;
+    showInfo?: ShowInfo;
+    category?: import("@/lib/assetCategory").AssetCategory | null;
+  },
 ) => {
   const response = await axios.patch(`${API_URL}/assets/${assetId}`, update, {
     headers: getAuthHeaders(),
@@ -334,6 +341,8 @@ export interface ProjectSummary {
   firstSegmentStartTime: number | null;
   thumbnailUrl?: string | null;
   thumbnailStale?: boolean;
+  /** Horizontal centre (0–1) of the vertical crop at the cover frame. */
+  posterFocusX?: number;
 }
 
 export const listProjects = async (

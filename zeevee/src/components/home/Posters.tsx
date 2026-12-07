@@ -1,0 +1,269 @@
+import { MoreHorizontal, Plus, Loader2, AlertCircle } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import { ASSET_CATEGORIES, CATEGORY_NAMES, type AssetCategory } from "@/lib/assetCategory";
+import type { Asset } from "@/store/assetsSlice";
+import type { ProjectSummary } from "@/services/api";
+
+export const POSTER_SIZE = "w-[132px] sm:w-[150px] xl:w-[164px] aspect-[9/16] shrink-0 snap-start";
+
+/** Source frames are 16:9: place the 9:16 crop where the vertical's framing is. */
+function objectPositionFor(focusX: number | undefined): string {
+  const visible = (9 / 16) / (16 / 9);
+  const centre = typeof focusX === "number" ? focusX : 0.5;
+  const left = Math.max(0, Math.min(1 - visible, centre - visible / 2));
+  return `${((left / (1 - visible)) * 100).toFixed(1)}% 50%`;
+}
+
+export interface TitleActions {
+  onNewVertical: (asset: Asset) => void;
+  onSetCategory: (asset: Asset, category: AssetCategory | null) => void;
+  onDeleteTitle: (asset: Asset) => void;
+}
+
+function TitleMenuItems({ asset, actions, ready }: { asset: Asset; actions: TitleActions; ready: boolean }) {
+  return (
+    <>
+      {ready && (
+        <DropdownMenuItem onSelect={() => actions.onNewVertical(asset)}>New vertical from this title</DropdownMenuItem>
+      )}
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>Type</DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>
+          <DropdownMenuRadioGroup
+            value={asset.category ?? ""}
+            onValueChange={(v) => actions.onSetCategory(asset, (v || null) as AssetCategory | null)}
+          >
+            {ASSET_CATEGORIES.map((c) => (
+              <DropdownMenuRadioItem key={c} value={c}>
+                {CATEGORY_NAMES[c]}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+      <DropdownMenuItem
+        className="text-red-600 focus:text-red-600 dark:text-red-400"
+        onSelect={() => actions.onDeleteTitle(asset)}
+      >
+        Delete title…
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+function MenuButton({ label }: { label: string }) {
+  return (
+    <DropdownMenuTrigger asChild>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={(e) => e.stopPropagation()}
+        className={cn(
+          "absolute top-2 right-2 z-10 h-7 w-7 rounded-full flex items-center justify-center",
+          "bg-black/55 text-white backdrop-blur-sm",
+          "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100",
+          "transition-opacity",
+        )}
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+    </DropdownMenuTrigger>
+  );
+}
+
+/** A vertical: its cover cropped to 9:16, title and source under a soft fade. */
+export function VerticalPoster({
+  project,
+  asset,
+  onOpen,
+  onRename,
+  onDelete,
+  titleActions,
+}: {
+  project: ProjectSummary;
+  asset: Asset;
+  onOpen: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+  titleActions: TitleActions;
+}) {
+  const sourceName = asset.series || asset.title;
+  return (
+    <div className={cn(POSTER_SIZE, "group relative")}>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={cn(
+          "absolute inset-0 overflow-hidden rounded-lg bg-muted text-left",
+          "ring-offset-2 ring-offset-background transition-transform duration-200 ease-out",
+          "hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground",
+        )}
+      >
+        {project.thumbnailUrl ? (
+          <img
+            src={project.thumbnailUrl}
+            alt=""
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover"
+            style={{ objectPosition: objectPositionFor(project.posterFocusX) }}
+          />
+        ) : (
+          <div className="absolute inset-0 animate-pulse bg-muted" />
+        )}
+        <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 p-3">
+          <p className="text-[13px] font-semibold leading-snug text-white line-clamp-2">
+            {project.title || "Untitled vertical"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-white/70 truncate">
+            {sourceName} · {project.segmentCount} {project.segmentCount === 1 ? "clip" : "clips"}
+          </p>
+        </div>
+      </button>
+      <DropdownMenu>
+        <MenuButton label={`More for ${project.title || "this vertical"}`} />
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuItem onSelect={onOpen}>Open</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
+          <DropdownMenuItem className="text-red-600 focus:text-red-600 dark:text-red-400" onSelect={onDelete}>
+            Delete vertical…
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{asset.title}</DropdownMenuLabel>
+          <TitleMenuItems asset={asset} actions={titleActions} ready />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+const STAGE_LABELS: Record<string, string> = {
+  upload: "Uploading",
+  transcription: "Transcribing",
+  clip_selection: "Finding moments",
+  reframing: "Reframing",
+  captions: "Captioning",
+  delivery: "Finishing",
+};
+
+/**
+ * A title with no verticals yet: still uploading or processing, failed, or
+ * ready for its first vertical. The title itself is the poster.
+ */
+export function TitlePoster({
+  asset,
+  creating,
+  titleActions,
+}: {
+  asset: Asset;
+  creating: boolean;
+  titleActions: TitleActions;
+}) {
+  const ready = asset.status === "completed" || asset.status === "READY";
+  const failed = asset.status === "failed";
+  const progress =
+    asset.status === "uploading" && typeof asset.uploadProgress === "number"
+      ? asset.uploadProgress
+      : asset.processing?.progress;
+  const status = failed
+    ? "Processing failed"
+    : ready
+      ? "Ready"
+      : asset.status === "uploading"
+        ? `Uploading${typeof progress === "number" ? ` ${Math.round(progress)}%` : ""}`
+        : (asset.processing?.stage && STAGE_LABELS[asset.processing.stage]) || "Processing";
+
+  return (
+    <div className={cn(POSTER_SIZE, "group relative")}>
+      <button
+        type="button"
+        disabled={!ready || creating}
+        onClick={() => titleActions.onNewVertical(asset)}
+        className={cn(
+          "absolute inset-0 flex flex-col justify-between overflow-hidden rounded-lg border p-3 text-left",
+          "bg-card transition-transform duration-200 ease-out",
+          ready
+            ? "border-border hover:scale-[1.03] hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
+            : "border-dashed border-border cursor-default",
+        )}
+      >
+        <div className="pr-8">
+          <p className="text-[15px] font-semibold leading-tight tracking-tight line-clamp-4 break-words">
+            {asset.series || asset.title}
+          </p>
+          {asset.series && (
+            <p className="mt-1 text-[11px] text-muted-foreground truncate">{asset.title}</p>
+          )}
+        </div>
+        <div className="space-y-2">
+          {!ready && !failed && typeof progress === "number" && (
+            <div className="h-1 rounded-full bg-muted overflow-hidden">
+              <div className="h-full bg-foreground/70 transition-[width]" style={{ width: `${Math.max(3, progress)}%` }} />
+            </div>
+          )}
+          <p
+            className={cn(
+              "flex items-center gap-1.5 text-[11px]",
+              failed ? "text-red-600 dark:text-red-400" : "text-muted-foreground",
+            )}
+          >
+            {failed ? (
+              <AlertCircle className="h-3 w-3" />
+            ) : !ready ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : null}
+            {status}
+          </p>
+          {ready && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-foreground px-2.5 py-1 text-[11px] font-semibold text-background">
+              {creating ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
+              Make a vertical
+            </span>
+          )}
+        </div>
+      </button>
+      <DropdownMenu>
+        <MenuButton label={`More for ${asset.title}`} />
+        <DropdownMenuContent align="end" className="w-56">
+          <TitleMenuItems asset={asset} actions={titleActions} ready={ready} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+/** End-of-row tile: upload another title of this type. */
+export function AddPoster({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        POSTER_SIZE,
+        "rounded-lg border border-dashed border-border flex flex-col items-center justify-center gap-2",
+        "text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-colors",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground",
+      )}
+    >
+      <Plus className="h-5 w-5" />
+      <span className="text-xs font-medium px-3 text-center">{label}</span>
+    </button>
+  );
+}
+
+export function PosterSkeleton() {
+  return <div className={cn(POSTER_SIZE, "rounded-lg bg-muted animate-pulse")} />;
+}
