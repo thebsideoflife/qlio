@@ -4,12 +4,19 @@ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import {
   confidentMatch,
+  dialogueSample,
+  identifyTitle,
   isTmdbPosterUrl,
   kindForCategory,
+  matchIdentified,
   PosterArtNotConfigured,
+  POSTER_LOOKUP_VERSION,
   posterSearchQuery,
   searchPosters,
+  type IdentifiedTitle,
+  type PosterResult,
 } from "../services/posterArt";
+import { fetchTranscriptFromS3 } from "../utils/transcript";
 import { checkAuth } from "../utils/auth";
 import { normalizeShowInfo } from "../services/show-info";
 
@@ -50,43 +57,89 @@ async function handlePoster(
 
   if (method === "GET" && path.endsWith("/poster-search")) {
     const q = (query?.q ?? "").trim();
-    const results = await searchPosters(q || base.query, { year: q ? null : base.year, kind: q ? "any" : kind });
-    return reply(200, { query: q || base.query, results });
+    // Default to what the lookup worked out the title is, when it did
+    const identified = asset.posterIdentified as IdentifiedTitle | undefined;
+    const known = identified?.name && identified.confidence !== "low" ? identified : null;
+    const defaultQuery = known?.name || base.query;
+    const results = q
+      ? await searchPosters(q, { kind: "any" })
+      : await searchPosters(defaultQuery, {
+          year: known ? known.year : base.year,
+          kind: known && known.kind !== "unknown" ? known.kind : kind,
+        });
+    return reply(200, { query: q || defaultQuery, results });
   }
 
   if (method === "POST" && path.endsWith("/poster")) {
     const body = JSON.parse(rawBody || "{}") as { auto?: unknown; posterUrl?: unknown; tmdbId?: unknown };
     const now = new Date().toISOString();
     if (body.auto === true) {
-      if (asset.posterUrl || asset.posterChecked) return reply(200, { posterUrl: asset.posterUrl ?? null });
-      let match = null;
+      const lookup = Number(asset.posterLookup ?? (asset.posterChecked ? 1 : 0));
+      if (asset.posterUrl || asset.posterRemoved || lookup >= POSTER_LOOKUP_VERSION) {
+        return reply(200, { posterUrl: asset.posterUrl ?? null });
+      }
+      // 1. The cleaned-up name, exact match only
+      let match: PosterResult | null = null;
       if (base.query) {
         const results = await searchPosters(base.query, { year: base.year, kind });
         match = confidentMatch(base.query, base.year, results);
+      }
+      // 2. Work out what the title really is (episode names, export file
+      //    names…) from the name, show info and dialogue, then search for that
+      let identified: IdentifiedTitle | null = null;
+      if (!match) {
+        let dialogue = "";
+        if (typeof asset.transcriptionUrl === "string" && asset.transcriptionUrl.startsWith("s3://")) {
+          try {
+            dialogue = dialogueSample(await fetchTranscriptFromS3(asset.transcriptionUrl));
+          } catch (err) {
+            console.warn("No transcript for poster lookup:", err);
+          }
+        }
+        try {
+          identified = await identifyTitle({
+            title: String(asset.title ?? ""),
+            originalName: typeof asset.originalName === "string" ? asset.originalName : undefined,
+            showInfo: asset.showInfo ?? null,
+            category: typeof asset.category === "string" ? asset.category : null,
+            dialogue,
+          });
+        } catch (err) {
+          console.warn("Title identification failed:", err);
+        }
+        if (identified?.name && identified.confidence !== "low") {
+          const idKind = identified.kind === "unknown" ? "any" : identified.kind;
+          match = matchIdentified(identified, await searchPosters(identified.name, { year: identified.year, kind: idKind }));
+          if (!match && identified.year) {
+            match = matchIdentified(identified, await searchPosters(identified.name, { kind: idKind }));
+          }
+        }
       }
       await docClient.send(
         new UpdateCommand({
           TableName: TABLE_NAME,
           Key: { assetId },
           UpdateExpression: match
-            ? "SET posterUrl = :p, posterTmdbId = :i, posterChecked = :t, updatedAt = :u"
-            : "SET posterChecked = :t, updatedAt = :u",
+            ? "SET posterUrl = :p, posterTmdbId = :i, posterChecked = :t, posterLookup = :v, posterIdentified = :id, updatedAt = :u"
+            : "SET posterChecked = :t, posterLookup = :v, posterIdentified = :id, updatedAt = :u",
           ConditionExpression: "attribute_exists(assetId)",
           ExpressionAttributeValues: {
             ":t": true,
+            ":v": POSTER_LOOKUP_VERSION,
+            ":id": identified,
             ":u": now,
             ...(match ? { ":p": match.posterUrl, ":i": `${match.mediaType}/${match.tmdbId}` } : {}),
           },
         }),
       );
-      return reply(200, { posterUrl: match?.posterUrl ?? null });
+      return reply(200, { posterUrl: match?.posterUrl ?? null, identified });
     }
     if (body.posterUrl === null) {
       await docClient.send(
         new UpdateCommand({
           TableName: TABLE_NAME,
           Key: { assetId },
-          UpdateExpression: "SET posterChecked = :t, updatedAt = :u REMOVE posterUrl, posterTmdbId",
+          UpdateExpression: "SET posterChecked = :t, posterRemoved = :t, updatedAt = :u REMOVE posterUrl, posterTmdbId",
           ExpressionAttributeValues: { ":t": true, ":u": now },
         }),
       );
@@ -97,7 +150,7 @@ async function handlePoster(
       new UpdateCommand({
         TableName: TABLE_NAME,
         Key: { assetId },
-        UpdateExpression: "SET posterUrl = :p, posterTmdbId = :i, posterChecked = :t, updatedAt = :u",
+        UpdateExpression: "SET posterUrl = :p, posterTmdbId = :i, posterChecked = :t, updatedAt = :u REMOVE posterRemoved",
         ConditionExpression: "attribute_exists(assetId)",
         ExpressionAttributeValues: {
           ":p": body.posterUrl,

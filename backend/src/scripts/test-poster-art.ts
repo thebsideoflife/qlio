@@ -1,6 +1,6 @@
 /** Poster art: search queries from file names, and when a match is safe to auto-pick. */
 import assert from "node:assert/strict";
-import { confidentMatch, isTmdbPosterUrl, normalizeName, posterSearchQuery, type PosterResult } from "../services/posterArt";
+import { confidentMatch, dialogueSample, isTmdbPosterUrl, matchIdentified, normalizeName, parseIdentifiedTitle, posterSearchQuery, type IdentifiedTitle, type PosterResult } from "../services/posterArt";
 
 let checks = 0;
 const check = (name: string, fn: () => void) => {
@@ -32,4 +32,27 @@ check("only TMDB images can be saved", () => {
   assert.ok(!isTmdbPosterUrl("https://evil.example.com/x.jpg"));
   assert.ok(!isTmdbPosterUrl("https://image.tmdb.org/t/p/w500/../x.jpg"));
 });
+const sopranos: IdentifiedTitle = { kind: "tv", name: "The Sopranos", year: "1999", confidence: "high", reason: "" };
+const tv = (title: string, year: string | null, id: number): PosterResult => ({ ...r(title, year, id), mediaType: "tv" });
+check("reads Claude's answer even with chatter around it", () => {
+  const id = parseIdentifiedTitle('Sure.\n{"kind":"tv","name":"The Sopranos","year":"1999","confidence":"high","reason":"Paulie"}');
+  assert.deepEqual({ ...id, reason: "" }, sopranos);
+  assert.equal(parseIdentifiedTitle("no idea").confidence, "low");
+});
+check("an identified series finds its poster", () => {
+  const results = [tv("The Sopranos", "1999", 1), r("The Many Saints of Newark", "2021", 2)];
+  assert.equal(matchIdentified(sopranos, results)?.tmdbId, 1);
+  assert.equal(matchIdentified({ ...sopranos, confidence: "low" }, results), null, "low confidence never picks");
+  assert.equal(matchIdentified({ ...sopranos, kind: "movie" }, results), null, "wrong kind never picks");
+});
+check("the year separates a film from a series of the same name", () => {
+  const results = [tv("Nashville", "2012", 3), r("Nashville", "1975", 4)];
+  assert.equal(matchIdentified({ kind: "unknown", name: "Nashville", year: "1975", confidence: "medium", reason: "" }, results)?.tmdbId, 4);
+  assert.equal(matchIdentified({ kind: "tv", name: "Nashville", year: null, confidence: "medium", reason: "" }, results)?.tmdbId, 3);
+});
+check("the dialogue sample is capped and reaches the middle", () => {
+  const s = dialogueSample(Array.from({ length: 400 }, (_, i) => ({ text: `line ${i}` })), 500);
+  assert.ok(s.length <= 500 && s.includes("line 200"));
+});
 console.log(`poster-art: ${checks} checks passed`);
+

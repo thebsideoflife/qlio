@@ -150,3 +150,106 @@ export function kindForCategory(category: unknown): "movie" | "tv" | "any" {
 export function isTmdbPosterUrl(url: unknown): url is string {
   return typeof url === "string" && /^https:\/\/image\.tmdb\.org\/t\/p\/w\d+\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(url);
 }
+
+/* ---- Working out what a title really is ------------------------------- */
+
+/** Bump to re-run the automatic lookup on titles that found no poster. */
+export const POSTER_LOOKUP_VERSION = 2;
+
+export interface IdentifiedTitle {
+  kind: "movie" | "tv" | "unknown";
+  /** The film's or series' official name (the series for an episode). */
+  name: string | null;
+  year: string | null;
+  confidence: "high" | "medium" | "low";
+  reason: string;
+}
+
+export const IDENTIFY_TITLE_SYSTEM = `You identify which film or TV series a video file comes from, so its official poster can be looked up. File names are often about the file, not the show: an episode title ("Pine Barrens"), a file export name, or a show name with codes and junk.
+
+Use every clue: the title and file name, any show info, and above all the dialogue (character names, places, catchphrases). An episode belongs to its series: answer with the series name, not the episode. Answer with the official English name as listed on TMDB or IMDb, with the year of the film or of the series' first season when you know it.
+
+Be honest about confidence: "high" when the clues clearly point to one title, "medium" when it is likely but not certain, "low" when you are guessing or it looks like original, sports, news or social footage with no film or series behind it. Never invent a title.
+
+Reply with JSON only:
+{"kind":"tv","name":"The Sopranos","year":"1999","confidence":"high","reason":"Episode title 'Pine Barrens'; dialogue names Paulie and Christopher"}`;
+
+/** Ask Claude (via SporeLabs) which film or series this is. */
+export async function identifyTitle(context: {
+  title: string;
+  originalName?: string;
+  showInfo?: Record<string, unknown> | null;
+  category?: string | null;
+  dialogue?: string;
+}): Promise<IdentifiedTitle> {
+  const { SPORELABS_SONNET_MODEL, sporelabsChatCompletions } = await import("./sporelabs");
+  const lines = [
+    `Title in the app: ${context.title || "(none)"}`,
+    context.originalName && context.originalName !== context.title ? `Original file name: ${context.originalName}` : null,
+    context.showInfo && Object.keys(context.showInfo).length ? `Show info: ${JSON.stringify(context.showInfo)}` : null,
+    context.category ? `Type chosen in the app: ${context.category}` : null,
+    context.dialogue ? `Dialogue sample:\n${context.dialogue}` : "Dialogue: none available",
+  ].filter(Boolean);
+  const result = await sporelabsChatCompletions({
+    model: SPORELABS_SONNET_MODEL,
+    messages: [
+      { role: "system", content: IDENTIFY_TITLE_SYSTEM },
+      { role: "user", content: lines.join("\n\n") },
+    ],
+    maxTokens: 300,
+    temperature: 0,
+    timeoutMs: 20_000,
+    attempts: 1,
+  });
+  return parseIdentifiedTitle(String(result.content ?? ""));
+}
+
+export function parseIdentifiedTitle(text: string): IdentifiedTitle {
+  const fallback: IdentifiedTitle = { kind: "unknown", name: null, year: null, confidence: "low", reason: "" };
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return fallback;
+  try {
+    const raw = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+    const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 120) : null;
+    const year = typeof raw.year === "string" && /^(19|20)\d{2}$/.test(raw.year) ? raw.year : typeof raw.year === "number" && raw.year > 1880 ? String(raw.year) : null;
+    return {
+      kind: raw.kind === "movie" || raw.kind === "tv" ? raw.kind : "unknown",
+      name,
+      year,
+      confidence: raw.confidence === "high" || raw.confidence === "medium" ? raw.confidence : "low",
+      reason: typeof raw.reason === "string" ? raw.reason.slice(0, 300) : "",
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+/** Dialogue sample for identification: the opening and the middle, capped. */
+export function dialogueSample(lines: Array<{ text: string }>, maxChars = 5000): string {
+  if (lines.length === 0) return "";
+  const pick = (from: number, budget: number) => {
+    let out = "";
+    for (let i = from; i < lines.length && out.length < budget; i++) out += `${lines[i].text.trim()}\n`;
+    return out;
+  };
+  const opening = pick(0, maxChars * 0.6);
+  const middle = pick(Math.floor(lines.length / 2), maxChars * 0.4);
+  return `${opening}…\n${middle}`.slice(0, maxChars);
+}
+
+/**
+ * Pick a poster for an identified title: an exact name match (with the year
+ * when known), searching the identified kind first. Low confidence never picks.
+ */
+export function matchIdentified(id: IdentifiedTitle, results: PosterResult[]): PosterResult | null {
+  if (!id.name || id.confidence === "low") return null;
+  const byKind = id.kind === "unknown" ? results : results.filter((r) => r.mediaType === id.kind);
+  const withYear = id.year ? confidentMatch(id.name, id.year, byKind) : null;
+  if (withYear) return withYear;
+  const exact = byKind.filter((r) => normalizeName(r.title) === normalizeName(id.name!));
+  // Several exact names (remakes): trust the most popular only on high confidence
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1 && id.confidence === "high") return exact[0];
+  return null;
+}
