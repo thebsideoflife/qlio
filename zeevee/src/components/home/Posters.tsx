@@ -27,8 +27,28 @@ function objectPositionFor(focusX: number | undefined): string {
   return `${((left / (1 - visible)) * 100).toFixed(1)}% 50%`;
 }
 
+/** Poster art when the title has it, else the vertical's frame cropped to its framing. */
+function Cover({ posterUrl, project }: { posterUrl?: string | null; project?: ProjectSummary }) {
+  if (posterUrl) {
+    return <img src={posterUrl} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />;
+  }
+  if (project?.thumbnailUrl) {
+    return (
+      <img
+        src={project.thumbnailUrl}
+        alt=""
+        loading="lazy"
+        className="absolute inset-0 h-full w-full object-cover"
+        style={{ objectPosition: objectPositionFor(project.posterFocusX) }}
+      />
+    );
+  }
+  return <div className="absolute inset-0 animate-pulse bg-muted" />;
+}
+
 export interface TitleActions {
   onNewVertical: (asset: Asset) => void;
+  onChoosePoster: (asset: Asset) => void;
   onSetCategory: (asset: Asset, category: AssetCategory | null) => void;
   onDeleteTitle: (asset: Asset) => void;
 }
@@ -39,6 +59,7 @@ function TitleMenuItems({ asset, actions, ready }: { asset: Asset; actions: Titl
       {ready && (
         <DropdownMenuItem onSelect={() => actions.onNewVertical(asset)}>New vertical from this title</DropdownMenuItem>
       )}
+      <DropdownMenuItem onSelect={() => actions.onChoosePoster(asset)}>Poster art…</DropdownMenuItem>
       <DropdownMenuSub>
         <DropdownMenuSubTrigger>Type</DropdownMenuSubTrigger>
         <DropdownMenuSubContent>
@@ -92,6 +113,7 @@ export function VerticalPoster({
   onRename,
   onDelete,
   titleActions,
+  useTitlePoster = false,
 }: {
   project: ProjectSummary;
   asset: Asset;
@@ -99,6 +121,8 @@ export function VerticalPoster({
   onRename: () => void;
   onDelete: () => void;
   titleActions: TitleActions;
+  /** On the home rows the tile stands for the title: show its poster art. */
+  useTitlePoster?: boolean;
 }) {
   const sourceName = asset.series || asset.title;
   return (
@@ -112,17 +136,7 @@ export function VerticalPoster({
           "hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground",
         )}
       >
-        {project.thumbnailUrl ? (
-          <img
-            src={project.thumbnailUrl}
-            alt=""
-            loading="lazy"
-            className="absolute inset-0 h-full w-full object-cover"
-            style={{ objectPosition: objectPositionFor(project.posterFocusX) }}
-          />
-        ) : (
-          <div className="absolute inset-0 animate-pulse bg-muted" />
-        )}
+        <Cover posterUrl={useTitlePoster ? asset.posterUrl : null} project={project} />
         <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
         <div className="absolute inset-x-0 bottom-0 p-3">
           <p className="text-[13px] font-semibold leading-snug text-white line-clamp-2">
@@ -195,20 +209,29 @@ export function TitlePoster({
         className={cn(
           "absolute inset-0 flex flex-col justify-between overflow-hidden rounded-lg border p-3 text-left",
           "bg-card transition-transform duration-200 ease-out",
+          asset.posterUrl && "text-white border-transparent",
           ready
             ? "border-border hover:scale-[1.03] hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
             : "border-dashed border-border cursor-default",
         )}
       >
-        <div className="pr-8">
+        {asset.posterUrl && (
+          <>
+            <img src={asset.posterUrl} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/25 to-black/80" />
+          </>
+        )}
+        <div className="relative pr-8">
           <p className="text-[15px] font-semibold leading-tight tracking-tight line-clamp-4 break-words">
             {asset.series || asset.title}
           </p>
           {asset.series && (
-            <p className="mt-1 text-[11px] text-muted-foreground truncate">{asset.title}</p>
+            <p className={cn("mt-1 text-[11px] truncate", asset.posterUrl ? "text-white/70" : "text-muted-foreground")}>
+              {asset.title}
+            </p>
           )}
         </div>
-        <div className="space-y-2">
+        <div className="relative space-y-2">
           {!ready && !failed && typeof progress === "number" && (
             <div className="h-1 rounded-full bg-muted overflow-hidden">
               <div className="h-full bg-foreground/70 transition-[width]" style={{ width: `${Math.max(3, progress)}%` }} />
@@ -217,7 +240,7 @@ export function TitlePoster({
           <p
             className={cn(
               "flex items-center gap-1.5 text-[11px]",
-              failed ? "text-red-600 dark:text-red-400" : "text-muted-foreground",
+              failed ? "text-red-600 dark:text-red-400" : asset.posterUrl ? "text-white/80" : "text-muted-foreground",
             )}
           >
             {failed ? (
@@ -304,17 +327,7 @@ export function TitleGroupPoster({
           "hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground",
         )}
       >
-        {cover?.thumbnailUrl ? (
-          <img
-            src={cover.thumbnailUrl}
-            alt=""
-            loading="lazy"
-            className="absolute inset-0 h-full w-full object-cover"
-            style={{ objectPosition: objectPositionFor(cover.posterFocusX) }}
-          />
-        ) : (
-          <div className="absolute inset-0 animate-pulse bg-muted" />
-        )}
+        <Cover posterUrl={asset.posterUrl} project={cover} />
         <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
         {stacked && (
           <span className="absolute top-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">

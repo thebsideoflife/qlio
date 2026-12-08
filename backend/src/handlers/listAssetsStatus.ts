@@ -28,7 +28,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         ExpressionAttributeValues: { ":uid": userId },
         // Only fetch the fields we need
         ProjectionExpression:
-          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo",
+          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo, posterUrl, posterChecked",
         ExpressionAttributeNames: {
           "#s": "status",
           "#f": "format",
@@ -54,6 +54,8 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         normalizeAssetCategory(item.category) ??
         (item.showInfo && (item.showInfo.season || item.showInfo.episode) ? "tv" : null),
       ...(item.showInfo?.series ? { series: item.showInfo.series } : {}),
+      posterUrl: typeof item.posterUrl === "string" ? item.posterUrl : null,
+      posterChecked: item.posterChecked === true,
     }));
 
     return {

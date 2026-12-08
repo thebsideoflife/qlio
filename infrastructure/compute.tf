@@ -127,7 +127,8 @@ data "aws_iam_policy_document" "lambda_policy" {
       aws_secretsmanager_secret.sporelabs_api_key.arn,
       aws_secretsmanager_secret.cloudfront_private_key.arn,
       aws_secretsmanager_secret.coleman_jockey_twelve_labs_key.arn,
-      aws_secretsmanager_secret.showcase_read_key.arn
+      aws_secretsmanager_secret.showcase_read_key.arn,
+      aws_secretsmanager_secret.tmdb_api_key.arn
     ]
   }
   statement {
@@ -364,12 +365,13 @@ resource "aws_lambda_function" "update_asset" {
   handler          = "updateAsset.handler"
   runtime          = "nodejs20.x"
   source_code_hash = data.archive_file.update_asset_zip.output_base64sha256
-  timeout          = 10
+  timeout          = 20
 
   environment {
     variables = {
       TABLE_NAME              = aws_dynamodb_table.assets.name
       API_PASSWORD_SECRET_ARN = aws_secretsmanager_secret.api_password.arn
+      TMDB_SECRET_ARN         = aws_secretsmanager_secret.tmdb_api_key.arn
     }
   }
 }

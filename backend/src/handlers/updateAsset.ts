@@ -1,7 +1,15 @@
 import { normalizeAssetCategory } from "../utils/assetCategory";
 import { APIGatewayProxyHandler } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import {
+  confidentMatch,
+  isTmdbPosterUrl,
+  kindForCategory,
+  PosterArtNotConfigured,
+  posterSearchQuery,
+  searchPosters,
+} from "../services/posterArt";
 import { checkAuth } from "../utils/auth";
 import { normalizeShowInfo } from "../services/show-info";
 
@@ -9,6 +17,100 @@ const dynamoClient = new DynamoDBClient({});
 const docClient = DynamoDBDocumentClient.from(dynamoClient);
 
 const TABLE_NAME = process.env.TABLE_NAME!;
+
+const JSON_HEADERS = {
+  "Content-Type": "application/json",
+  "Access-Control-Allow-Origin": "*",
+};
+const reply = (statusCode: number, body: unknown) => ({
+  statusCode,
+  headers: JSON_HEADERS,
+  body: JSON.stringify(body),
+});
+
+/**
+ * Poster art (TMDB):
+ *   GET  /assets/{id}/poster-search?q=   results for q, or for the title when q is empty
+ *   POST /assets/{id}/poster {auto: true}     pick an exact name match, if any
+ *   POST /assets/{id}/poster {posterUrl}      use this TMDB image (null removes it)
+ */
+async function handlePoster(
+  assetId: string,
+  method: string,
+  path: string,
+  query: Record<string, string | undefined> | null,
+  rawBody: string | null,
+) {
+  const res = await docClient.send(new GetCommand({ TableName: TABLE_NAME, Key: { assetId } }));
+  const asset = res.Item;
+  if (!asset) return reply(404, { error: "Title not found" });
+  const series = typeof asset.showInfo?.series === "string" ? asset.showInfo.series : "";
+  const base = posterSearchQuery(series || asset.title || asset.originalName || "");
+  const kind = kindForCategory(asset.category);
+
+  if (method === "GET" && path.endsWith("/poster-search")) {
+    const q = (query?.q ?? "").trim();
+    const results = await searchPosters(q || base.query, { year: q ? null : base.year, kind: q ? "any" : kind });
+    return reply(200, { query: q || base.query, results });
+  }
+
+  if (method === "POST" && path.endsWith("/poster")) {
+    const body = JSON.parse(rawBody || "{}") as { auto?: unknown; posterUrl?: unknown; tmdbId?: unknown };
+    const now = new Date().toISOString();
+    if (body.auto === true) {
+      if (asset.posterUrl || asset.posterChecked) return reply(200, { posterUrl: asset.posterUrl ?? null });
+      let match = null;
+      if (base.query) {
+        const results = await searchPosters(base.query, { year: base.year, kind });
+        match = confidentMatch(base.query, base.year, results);
+      }
+      await docClient.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { assetId },
+          UpdateExpression: match
+            ? "SET posterUrl = :p, posterTmdbId = :i, posterChecked = :t, updatedAt = :u"
+            : "SET posterChecked = :t, updatedAt = :u",
+          ConditionExpression: "attribute_exists(assetId)",
+          ExpressionAttributeValues: {
+            ":t": true,
+            ":u": now,
+            ...(match ? { ":p": match.posterUrl, ":i": `${match.mediaType}/${match.tmdbId}` } : {}),
+          },
+        }),
+      );
+      return reply(200, { posterUrl: match?.posterUrl ?? null });
+    }
+    if (body.posterUrl === null) {
+      await docClient.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { assetId },
+          UpdateExpression: "SET posterChecked = :t, updatedAt = :u REMOVE posterUrl, posterTmdbId",
+          ExpressionAttributeValues: { ":t": true, ":u": now },
+        }),
+      );
+      return reply(200, { posterUrl: null });
+    }
+    if (!isTmdbPosterUrl(body.posterUrl)) return reply(400, { error: "posterUrl must be a TMDB image" });
+    await docClient.send(
+      new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { assetId },
+        UpdateExpression: "SET posterUrl = :p, posterTmdbId = :i, posterChecked = :t, updatedAt = :u",
+        ConditionExpression: "attribute_exists(assetId)",
+        ExpressionAttributeValues: {
+          ":p": body.posterUrl,
+          ":i": typeof body.tmdbId === "string" ? body.tmdbId : null,
+          ":t": true,
+          ":u": now,
+        },
+      }),
+    );
+    return reply(200, { posterUrl: body.posterUrl });
+  }
+  return reply(404, { error: "Not found" });
+}
 
 export const handler: APIGatewayProxyHandler = async (event) => {
   // 1. Auth Check
@@ -26,6 +128,22 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         },
         body: JSON.stringify({ error: "Missing assetId" }),
       };
+    }
+
+    const method = String(
+      (event as { requestContext?: { http?: { method?: string } } }).requestContext?.http?.method ??
+        event.httpMethod ??
+        "",
+    ).toUpperCase();
+    const path = String((event as { rawPath?: string }).rawPath ?? event.path ?? "");
+    if (path.endsWith("/poster") || path.endsWith("/poster-search")) {
+      try {
+        return await handlePoster(assetId, method, path, event.queryStringParameters ?? null, event.body);
+      } catch (err) {
+        if (err instanceof PosterArtNotConfigured) return reply(503, { error: err.message, code: "POSTERS_NOT_CONFIGURED" });
+        console.error("Poster art failed:", err);
+        return reply(502, { error: err instanceof Error ? err.message : "Poster search failed" });
+      }
     }
 
     // The display name lives in the top-level `title`, which listAssetsStatus
