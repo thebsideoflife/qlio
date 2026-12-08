@@ -365,14 +365,15 @@ resource "aws_lambda_function" "update_asset" {
   handler          = "updateAsset.handler"
   runtime          = "nodejs20.x"
   source_code_hash = data.archive_file.update_asset_zip.output_base64sha256
-  timeout          = 20
+  # Poster lookup may ask Claude what the title is; API Gateway caps at 30 s
+  timeout = 29
 
   environment {
-    variables = {
+    variables = merge(local.sporelabs_env, {
       TABLE_NAME              = aws_dynamodb_table.assets.name
       API_PASSWORD_SECRET_ARN = aws_secretsmanager_secret.api_password.arn
       TMDB_SECRET_ARN         = aws_secretsmanager_secret.tmdb_api_key.arn
-    }
+    })
   }
 }
 

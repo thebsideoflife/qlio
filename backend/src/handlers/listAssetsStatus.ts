@@ -1,3 +1,4 @@
+import { POSTER_LOOKUP_VERSION } from "../services/posterArt";
 import { normalizeAssetCategory } from "../utils/assetCategory";
 import { APIGatewayProxyHandler } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
@@ -28,7 +29,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         ExpressionAttributeValues: { ":uid": userId },
         // Only fetch the fields we need
         ProjectionExpression:
-          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo, posterUrl, posterChecked",
+          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo, posterUrl, posterChecked, posterLookup, posterRemoved",
         ExpressionAttributeNames: {
           "#s": "status",
           "#f": "format",
@@ -55,7 +56,10 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         (item.showInfo && (item.showInfo.season || item.showInfo.episode) ? "tv" : null),
       ...(item.showInfo?.series ? { series: item.showInfo.series } : {}),
       posterUrl: typeof item.posterUrl === "string" ? item.posterUrl : null,
-      posterChecked: item.posterChecked === true,
+      // Done when removed by hand, or the current lookup has run
+      posterChecked:
+        item.posterRemoved === true ||
+        Number(item.posterLookup ?? (item.posterChecked ? 1 : 0)) >= POSTER_LOOKUP_VERSION,
     }));
 
     return {
