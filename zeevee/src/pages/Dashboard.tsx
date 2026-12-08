@@ -5,7 +5,8 @@ import { Loader2, Upload } from "lucide-react";
 import { pollAssetStatuses, removeAsset, updateAsset as updateAssetInStore } from "@/store/assetsSlice";
 import type { Asset } from "@/store/assetsSlice";
 import type { RootState, AppDispatch } from "@/store/store";
-import { createProject, deleteAsset, deleteProject, updateAsset, updateProject } from "@/services/api";
+import { createProject, deleteAsset, deleteProject, setPosterArt, updateAsset, updateProject } from "@/services/api";
+import { PosterPicker } from "@/components/home/PosterPicker";
 import type { ProjectSummary } from "@/services/api";
 import { getRecentAssets, touchRecentAsset } from "@/components/dashboard/recentAssets";
 import { ASSET_CATEGORIES, CATEGORY_LABELS, type AssetCategory } from "@/lib/assetCategory";
@@ -25,6 +26,10 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const TERMINAL_STATUSES = new Set(["completed", "READY", "failed"]);
+
+// Automatic poster lookups this session; stop if the TMDB key isn't set up.
+const posterTried = new Set<string>();
+let postersUnavailable = false;
 
 /** What the add tile at the end of each row uploads. */
 const ADD_LABELS: Record<AssetCategory, { first: string; more: string }> = {
@@ -58,6 +63,7 @@ export default function Dashboard() {
   const [deletingVertical, setDeletingVertical] = useState<{ asset: Asset; project: ProjectSummary } | null>(null);
   const [deletingTitle, setDeletingTitle] = useState<Asset | null>(null);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [posterFor, setPosterFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -72,6 +78,29 @@ export default function Dashboard() {
     const interval = setInterval(() => dispatch(pollAssetStatuses()), 15_000);
     return () => clearInterval(interval);
   }, [dispatch, initialLoadDone, anyBusy]);
+
+  // Poster art: look up an exact-match poster once for each title without one
+  useEffect(() => {
+    if (!initialLoadDone || postersUnavailable) return;
+    const todo = assets.filter((a) => !a.posterUrl && !a.posterChecked && !posterTried.has(a.id));
+    if (todo.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      for (const asset of todo) {
+        if (cancelled || postersUnavailable) break;
+        posterTried.add(asset.id);
+        try {
+          const { posterUrl } = await setPosterArt(asset.id, { auto: true });
+          dispatch(updateAssetInStore({ id: asset.id, updates: { posterUrl, posterChecked: true } }));
+        } catch (err) {
+          if ((err as { response?: { status?: number } }).response?.status === 503) postersUnavailable = true;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [assets, initialLoadDone, dispatch]);
 
   const openVertical = useCallback(
     (asset: Asset, projectId: string) => {
@@ -108,6 +137,7 @@ export default function Dashboard() {
         }
       },
       onDeleteTitle: (asset) => setDeletingTitle(asset),
+      onChoosePoster: (asset) => setPosterFor(asset.id),
     }),
     [dispatch, openVertical],
   );
@@ -283,6 +313,7 @@ export default function Dashboard() {
               tile.kind === "vertical" ? (
                 <VerticalPoster
                   key={tile.project.projectId}
+                  useTitlePoster
                   project={tile.project}
                   asset={tile.asset}
                   onOpen={() => openVertical(tile.asset, tile.project.projectId)}
@@ -375,6 +406,14 @@ export default function Dashboard() {
           </Dialog>
         );
       })()}
+
+      <PosterPicker
+        asset={posterFor ? assets.find((a) => a.id === posterFor) ?? null : null}
+        onClose={() => setPosterFor(null)}
+        onChanged={(id, posterUrl) =>
+          dispatch(updateAssetInStore({ id, updates: { posterUrl, posterChecked: true } }))
+        }
+      />
 
       <Dialog open={!!renaming} onOpenChange={(o) => !o && setRenaming(null)}>
         <DialogContent className="sm:max-w-[400px]">

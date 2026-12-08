@@ -29,6 +29,10 @@ export interface Asset {
   category?: import("@/lib/assetCategory").AssetCategory | null;
   /** Series name from show info, shown under the title. */
   series?: string;
+  /** Official poster art (TMDB image URL), or null. */
+  posterUrl?: string | null;
+  /** An automatic poster lookup has run (found or not). */
+  posterChecked?: boolean;
   processing?: {
     stage: string;
     progress: number;
@@ -193,6 +197,8 @@ export const assetsSlice = createSlice({
           if (slim) {
             item.category = slim.category ?? null;
             item.series = slim.series;
+            item.posterUrl = slim.posterUrl ?? null;
+            item.posterChecked = slim.posterChecked ?? false;
           }
         }
 
@@ -211,6 +217,8 @@ export const assetsSlice = createSlice({
               segmentCount: 0,
               category: slim.category ?? null,
               series: slim.series,
+              posterUrl: slim.posterUrl ?? null,
+              posterChecked: slim.posterChecked ?? false,
             });
           }
         }

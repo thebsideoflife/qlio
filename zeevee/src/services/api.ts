@@ -78,6 +78,10 @@ export interface SlimAssetStatus {
   /** Home-page row; null until someone picks one. */
   category?: import("@/lib/assetCategory").AssetCategory | null;
   series?: string;
+  /** Official poster art (TMDB image URL), or null. */
+  posterUrl?: string | null;
+  /** An automatic poster lookup has run (found or not). */
+  posterChecked?: boolean;
 }
 
 export const listAssetStatuses = async (): Promise<SlimAssetStatus[]> => {
@@ -169,6 +173,34 @@ export const updateAsset = async (
     headers: getAuthHeaders(),
   });
   return response.data;
+};
+
+export interface PosterResult {
+  tmdbId: number;
+  mediaType: "movie" | "tv";
+  title: string;
+  year: string | null;
+  posterUrl: string;
+}
+
+/** Poster art search (TMDB). Without q, searches the title's own name. */
+export const searchPosterArt = async (assetId: string, q?: string) => {
+  const response = await axios.get(`${API_URL}/assets/${assetId}/poster-search`, {
+    headers: getAuthHeaders(),
+    params: q ? { q } : {},
+  });
+  return response.data as { query: string; results: PosterResult[] };
+};
+
+/** Set (or with null, remove) a title's poster; or `{auto: true}` to pick an exact match. */
+export const setPosterArt = async (
+  assetId: string,
+  body: { auto: true } | { posterUrl: string | null; tmdbId?: string },
+) => {
+  const response = await axios.post(`${API_URL}/assets/${assetId}/poster`, body, {
+    headers: getAuthHeaders(),
+  });
+  return response.data as { posterUrl: string | null };
 };
 
 /** Human review: use another scored frame (usually the runner-up) as a scene's thumbnail. */
