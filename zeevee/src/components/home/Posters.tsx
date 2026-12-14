@@ -51,6 +51,7 @@ export interface TitleActions {
   onChoosePoster: (asset: Asset) => void;
   onSetCategory: (asset: Asset, category: AssetCategory | null) => void;
   onDeleteTitle: (asset: Asset) => void;
+  onJoin: (asset: Asset) => void;
 }
 
 function TitleMenuItems({ asset, actions, ready }: { asset: Asset; actions: TitleActions; ready: boolean }) {
@@ -59,6 +60,7 @@ function TitleMenuItems({ asset, actions, ready }: { asset: Asset; actions: Titl
       {ready && (
         <DropdownMenuItem onSelect={() => actions.onNewVertical(asset)}>New vertical from this title</DropdownMenuItem>
       )}
+      {ready && <DropdownMenuItem onSelect={() => actions.onJoin(asset)}>Join with other titles…</DropdownMenuItem>}
       <DropdownMenuItem onSelect={() => actions.onChoosePoster(asset)}>Poster art…</DropdownMenuItem>
       <DropdownMenuSub>
         <DropdownMenuSubTrigger>Type</DropdownMenuSubTrigger>
@@ -164,6 +166,13 @@ export function VerticalPoster({
   );
 }
 
+const JOIN_STAGE_LABELS: Record<string, string> = {
+  queued: "Joining",
+  joining: "Joining",
+  normalizing: "Joining: matching formats",
+  finishing: "Joining: finishing",
+};
+
 const STAGE_LABELS: Record<string, string> = {
   upload: "Uploading",
   transcription: "Transcribing",
@@ -187,13 +196,17 @@ export function TitlePoster({
   titleActions: TitleActions;
 }) {
   const ready = asset.status === "completed" || asset.status === "READY";
-  const failed = asset.status === "failed";
+  const failed = asset.status === "failed" || /FAILED$/.test(asset.status);
   const progress =
     asset.status === "uploading" && typeof asset.uploadProgress === "number"
       ? asset.uploadProgress
       : asset.processing?.progress;
   const status = failed
-    ? "Processing failed"
+    ? asset.status === "JOIN_FAILED"
+      ? "Join failed"
+      : "Processing failed"
+    : asset.status === "JOINING"
+      ? JOIN_STAGE_LABELS[asset.joinStage ?? ""] ?? "Joining"
     : ready
       ? "Ready"
       : asset.status === "uploading"
@@ -242,6 +255,7 @@ export function TitlePoster({
               "flex items-center gap-1.5 text-[11px]",
               failed ? "text-red-600 dark:text-red-400" : asset.posterUrl ? "text-white/80" : "text-muted-foreground",
             )}
+            title={failed ? asset.error : undefined}
           >
             {failed ? (
               <AlertCircle className="h-3 w-3" />

@@ -1,3 +1,4 @@
+import { JOIN_STALE_MS } from "../services/join";
 import { POSTER_LOOKUP_VERSION } from "../services/posterArt";
 import { normalizeAssetCategory } from "../utils/assetCategory";
 import { APIGatewayProxyHandler } from "aws-lambda";
@@ -29,7 +30,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         ExpressionAttributeValues: { ":uid": userId },
         // Only fetch the fields we need
         ProjectionExpression:
-          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo, posterUrl, posterChecked, posterLookup, posterRemoved",
+          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo, posterUrl, posterChecked, posterLookup, posterRemoved, joinStage, joinError",
         ExpressionAttributeNames: {
           "#s": "status",
           "#f": "format",
@@ -45,7 +46,13 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     // Transform to slim response
     const slimAssets = items.map((item) => ({
       id: item.assetId,
-      status: item.status,
+      // A join whose Lambda died (timeout) stops updating: report it failed
+      status:
+        item.status === "JOINING" && Date.now() - Date.parse(item.updatedAt || item.createdAt || "") > JOIN_STALE_MS
+          ? "JOIN_FAILED"
+          : item.status,
+      ...(item.status === "JOINING" ? { joinStage: item.joinStage ?? "queued" } : {}),
+      ...(item.joinError ? { error: String(item.joinError) } : {}),
       title: item.title || item.originalName || "Untitled",
       format: item.format,
       createdAt: item.createdAt,

@@ -1,7 +1,11 @@
 import { normalizeAssetCategory } from "../utils/assetCategory";
 import { APIGatewayProxyHandler } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
+import { randomUUID } from "crypto";
+import { joinedTitle, MAX_JOIN_BYTES, validateJoinIds } from "../services/join";
 import {
   confidentMatch,
   dialogueSample,
@@ -17,7 +21,7 @@ import {
   type PosterResult,
 } from "../services/posterArt";
 import { fetchTranscriptFromS3 } from "../utils/transcript";
-import { checkAuth } from "../utils/auth";
+import { checkAuth, getAuthenticatedUserId } from "../utils/auth";
 import { normalizeShowInfo } from "../services/show-info";
 
 const dynamoClient = new DynamoDBClient({});
@@ -165,6 +169,72 @@ async function handlePoster(
   return reply(404, { error: "Not found" });
 }
 
+const READY = new Set(["READY", "completed"]);
+
+/**
+ * POST /assets/{assetId}/join  { assetIds: [...in order], title?, category? }
+ * Creates a new title (status JOINING) and starts the FFmpeg join; the
+ * sources are left untouched.
+ */
+async function handleJoin(pathAssetId: string, rawBody: string | null, userId: string | null | undefined) {
+  const body = JSON.parse(rawBody || "{}") as { assetIds?: unknown; title?: unknown; category?: unknown };
+  const invalid = validateJoinIds(body.assetIds);
+  if (invalid) return reply(400, { error: invalid });
+  const ids = body.assetIds as string[];
+  if (!ids.includes(pathAssetId)) return reply(400, { error: "The title you started from must be in the list" });
+  if (!process.env.JOIN_FUNCTION_NAME || !process.env.BUCKET_NAME) return reply(503, { error: "Joining is not set up here yet" });
+
+  const res = await docClient.send(
+    new BatchGetCommand({ RequestItems: { [TABLE_NAME]: { Keys: ids.map((assetId) => ({ assetId })) } } }),
+  );
+  const found = new Map((res.Responses?.[TABLE_NAME] ?? []).map((item) => [item.assetId as string, item]));
+  const sources = ids.map((id) => found.get(id));
+  const names = sources.map((a, i) => String(a?.title || a?.originalName || ids[i]));
+  for (let i = 0; i < ids.length; i++) {
+    const a = sources[i];
+    if (!a || (userId && a.userId && a.userId !== userId)) return reply(404, { error: "One of those titles no longer exists" });
+    if (!READY.has(String(a.status))) return reply(409, { error: `"${names[i]}" is still processing. Join it once it is ready.` });
+    if (typeof a.key !== "string" || !a.key) return reply(409, { error: `"${names[i]}" has no original video to join` });
+  }
+  const sizes = await Promise.all(
+    sources.map((a) =>
+      new S3Client({}).send(new HeadObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: a!.key as string })).then((h) => h.ContentLength ?? 0),
+    ),
+  );
+  if (sizes.reduce((x, y) => x + y, 0) > MAX_JOIN_BYTES) {
+    return reply(413, { error: "Those titles are too large to join (over 9 GB together)" });
+  }
+
+  const now = new Date().toISOString();
+  const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 200) : joinedTitle(names);
+  const category = normalizeAssetCategory(body.category) ?? normalizeAssetCategory(sources[0]!.category);
+  const assetId = randomUUID();
+  const item: Record<string, unknown> = {
+    assetId,
+    status: "JOINING",
+    joinStage: "queued",
+    joinSources: sources.map((a, i) => ({ assetId: ids[i], key: a!.key, title: names[i] })),
+    title,
+    originalName: title,
+    contentType: "video/mp4",
+    format: "MP4",
+    segmentCount: 0,
+    createdAt: now,
+    updatedAt: now,
+    ...(category ? { category } : {}),
+    ...(userId ? { userId } : {}),
+  };
+  await docClient.send(new PutCommand({ TableName: TABLE_NAME, Item: item, ConditionExpression: "attribute_not_exists(assetId)" }));
+  await new LambdaClient({}).send(
+    new InvokeCommand({
+      FunctionName: process.env.JOIN_FUNCTION_NAME,
+      InvocationType: "Event",
+      Payload: Buffer.from(JSON.stringify({ mode: "start", assetId })),
+    }),
+  );
+  return reply(202, { assetId, title, status: "JOINING" });
+}
+
 export const handler: APIGatewayProxyHandler = async (event) => {
   // 1. Auth Check
   const authResult = await checkAuth(event);
@@ -189,6 +259,14 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         "",
     ).toUpperCase();
     const path = String((event as { rawPath?: string }).rawPath ?? event.path ?? "");
+    if (method === "POST" && path.endsWith("/join")) {
+      try {
+        return await handleJoin(assetId, event.body, await getAuthenticatedUserId(event));
+      } catch (err) {
+        console.error("Join failed to start:", err);
+        return reply(500, { error: err instanceof Error ? err.message : "Could not start the join" });
+      }
+    }
     if (path.endsWith("/poster") || path.endsWith("/poster-search")) {
       try {
         return await handlePoster(assetId, method, path, event.queryStringParameters ?? null, event.body);

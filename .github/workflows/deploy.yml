@@ -112,7 +112,7 @@ jobs:
           path: .ffmpeg-image-stamp
           # Per environment: each has its own ECR repo, so dev must not skip
           # its first image build because prod already built the same inputs.
-          key: ffmpeg-image-${{ env.DEPLOY_ENV }}-${{ hashFiles('backend/Dockerfile.ffmpeg', 'backend/package-lock.json', 'backend/dist/cutSegments.js', 'backend/dist/splitVideo.js') }}
+          key: ffmpeg-image-${{ env.DEPLOY_ENV }}-${{ hashFiles('backend/Dockerfile.ffmpeg', 'backend/package-lock.json', 'backend/dist/cutSegments.js', 'backend/dist/splitVideo.js', 'backend/dist/joinAssets.js') }}
 
       - name: Record FFmpeg image stamp
         if: steps.ffmpeg-image.outputs.cache-hit != 'true'

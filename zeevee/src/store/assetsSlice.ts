@@ -16,7 +16,9 @@ export interface Asset {
     | "indexing"
     | "completed"
     | "failed"
-    | "READY";
+    | "READY"
+    | "JOINING"
+    | "JOIN_FAILED";
   format: string;
   size: string;
   segmentCount: number;
@@ -33,6 +35,10 @@ export interface Asset {
   posterUrl?: string | null;
   /** An automatic poster lookup has run (found or not). */
   posterChecked?: boolean;
+  /** While JOINING: queued | joining | normalizing | finishing. */
+  joinStage?: string;
+  /** Why processing failed, when the backend says (e.g. a join). */
+  error?: string;
   processing?: {
     stage: string;
     progress: number;
@@ -199,6 +205,8 @@ export const assetsSlice = createSlice({
             item.series = slim.series;
             item.posterUrl = slim.posterUrl ?? null;
             item.posterChecked = slim.posterChecked ?? false;
+            item.joinStage = slim.joinStage;
+            item.error = slim.error;
           }
         }
 
@@ -219,6 +227,8 @@ export const assetsSlice = createSlice({
               series: slim.series,
               posterUrl: slim.posterUrl ?? null,
               posterChecked: slim.posterChecked ?? false,
+              joinStage: slim.joinStage,
+              error: slim.error,
             });
           }
         }

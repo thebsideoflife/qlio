@@ -82,6 +82,8 @@ export interface SlimAssetStatus {
   posterUrl?: string | null;
   /** An automatic poster lookup has run (found or not). */
   posterChecked?: boolean;
+  joinStage?: string;
+  error?: string;
 }
 
 export const listAssetStatuses = async (): Promise<SlimAssetStatus[]> => {
@@ -201,6 +203,19 @@ export const setPosterArt = async (
     headers: getAuthHeaders(),
   });
   return response.data as { posterUrl: string | null };
+};
+
+/**
+ * Join titles, in order, into one new title. The sources are untouched; the
+ * new title appears with status JOINING, then processes like an upload.
+ */
+export const joinTitles = async (assetIds: string[], title?: string) => {
+  const response = await axios.post(
+    `${API_URL}/assets/${assetIds[0]}/join`,
+    { assetIds, ...(title?.trim() ? { title: title.trim() } : {}) },
+    { headers: getAuthHeaders() },
+  );
+  return response.data as { assetId: string; title: string; status: string };
 };
 
 /** Human review: use another scored frame (usually the runner-up) as a scene's thumbnail. */
