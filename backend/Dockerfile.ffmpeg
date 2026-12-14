@@ -30,7 +30,6 @@ RUN npm ci --omit=dev
 # Copy built handlers
 COPY dist/cutSegments.js ${LAMBDA_TASK_ROOT}/
 COPY dist/splitVideo.js ${LAMBDA_TASK_ROOT}/
-COPY dist/joinAssets.js ${LAMBDA_TASK_ROOT}/
 
 # Default handler: cutSegments for per-segment extraction
 CMD [ "cutSegments.handler" ]

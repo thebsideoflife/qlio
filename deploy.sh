@@ -160,7 +160,7 @@ else
 
   FUNCTION_NAMES=("${PROJECT_NAME}-stitch-segments")
   if [ "$STITCH_ONLY" = false ]; then
-    FUNCTION_NAMES+=("${PROJECT_NAME}-split-video" "${PROJECT_NAME}-join-assets")
+    FUNCTION_NAMES+=("${PROJECT_NAME}-split-video")
   fi
   for FUNCTION_NAME in "${FUNCTION_NAMES[@]}"; do
     if ! aws lambda get-function --profile "$AWS_PROFILE" --region "$AWS_REGION" \

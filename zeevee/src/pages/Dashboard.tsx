@@ -7,7 +7,6 @@ import type { Asset } from "@/store/assetsSlice";
 import type { RootState, AppDispatch } from "@/store/store";
 import { createProject, deleteAsset, deleteProject, setPosterArt, updateAsset, updateProject } from "@/services/api";
 import { PosterPicker } from "@/components/home/PosterPicker";
-import { JoinDialog } from "@/components/home/JoinDialog";
 import type { ProjectSummary } from "@/services/api";
 import { getRecentAssets, touchRecentAsset } from "@/components/dashboard/recentAssets";
 import { ASSET_CATEGORIES, CATEGORY_LABELS, type AssetCategory } from "@/lib/assetCategory";
@@ -26,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-const TERMINAL_STATUSES = new Set(["completed", "READY", "failed", "JOIN_FAILED", "SPLIT_FAILED"]);
+const TERMINAL_STATUSES = new Set(["completed", "READY", "failed"]);
 
 // Automatic poster lookups this session; stop if the TMDB key isn't set up.
 const posterTried = new Set<string>();
@@ -65,7 +64,6 @@ export default function Dashboard() {
   const [deletingTitle, setDeletingTitle] = useState<Asset | null>(null);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [posterFor, setPosterFor] = useState<string | null>(null);
-  const [joinFrom, setJoinFrom] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -140,7 +138,6 @@ export default function Dashboard() {
       },
       onDeleteTitle: (asset) => setDeletingTitle(asset),
       onChoosePoster: (asset) => setPosterFor(asset.id),
-      onJoin: (asset) => setJoinFrom(asset.id),
     }),
     [dispatch, openVertical],
   );
@@ -409,13 +406,6 @@ export default function Dashboard() {
           </Dialog>
         );
       })()}
-
-      <JoinDialog
-        from={joinFrom ? assets.find((a) => a.id === joinFrom) ?? null : null}
-        assets={assets}
-        onClose={() => setJoinFrom(null)}
-        onJoined={() => dispatch(pollAssetStatuses())}
-      />
 
       <PosterPicker
         asset={posterFor ? assets.find((a) => a.id === posterFor) ?? null : null}

@@ -33,20 +33,6 @@ resource "aws_s3_bucket_cors_configuration" "media" {
 resource "aws_s3_bucket_lifecycle_configuration" "media" {
   bucket = aws_s3_bucket.media.id
 
-  # Join pieces are intermediate; the finish step deletes them, this is backup
-  rule {
-    id     = "cleanup-join-pieces"
-    status = "Enabled"
-
-    filter {
-      prefix = "joins/"
-    }
-
-    expiration {
-      days = 2
-    }
-  }
-
   # Stitched videos are intermediate artifacts - delete after 1 day
   rule {
     id     = "cleanup-stitched"
