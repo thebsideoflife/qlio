@@ -33,6 +33,8 @@ export interface Asset {
   posterUrl?: string | null;
   /** An automatic poster lookup has run (found or not). */
   posterChecked?: boolean;
+  /** Joined under this title: shown in its group on the home page. */
+  parentTitleId?: string | null;
   processing?: {
     stage: string;
     progress: number;
@@ -199,6 +201,7 @@ export const assetsSlice = createSlice({
             item.series = slim.series;
             item.posterUrl = slim.posterUrl ?? null;
             item.posterChecked = slim.posterChecked ?? false;
+            item.parentTitleId = slim.parentTitleId ?? null;
           }
         }
 
@@ -219,6 +222,7 @@ export const assetsSlice = createSlice({
               series: slim.series,
               posterUrl: slim.posterUrl ?? null,
               posterChecked: slim.posterChecked ?? false,
+              parentTitleId: slim.parentTitleId ?? null,
             });
           }
         }

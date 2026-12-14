@@ -39,14 +39,14 @@ export function SelectionMenuView({
       {canCreate && (
         <button
           type="button"
-          className={cn(btn, "bg-blue-600 text-white hover:bg-blue-500")}
+          className={cn(btn, "bg-brand-600 text-white hover:bg-brand-500")}
           onClick={() => onAction("new")}
         >
           New clip
         </button>
       )}
       {canTrim && (
-        <button type="button" className={cn(btn, "bg-blue-600 text-white hover:bg-blue-500")} onClick={() => onAction("clip")}>
+        <button type="button" className={cn(btn, "bg-brand-600 text-white hover:bg-brand-500")} onClick={() => onAction("clip")}>
           {targetNumber ? `Trim clip ${targetNumber} to this` : "Trim clip to this"}
         </button>
       )}
@@ -92,7 +92,7 @@ export function CutMarker({
       className={cn(
         "inline-flex items-center justify-center align-middle select-none cursor-ew-resize touch-none",
         "mx-0.5 h-[1.3em] min-w-[0.9em] px-0.5 rounded-sm text-[0.8em] font-bold leading-none",
-        "bg-amber-400 text-zinc-900",
+        "bg-amber-400 text-stone-900",
         active && "ring-2 ring-amber-300 ring-offset-1 ring-offset-background",
         dragging && "scale-110",
         splitsWord && "bg-orange-500 text-white",

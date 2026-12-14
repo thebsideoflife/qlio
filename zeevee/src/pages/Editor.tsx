@@ -670,7 +670,7 @@ export default function Editor() {
                 squareTop
                   ? "cursor-default ring-2 ring-border"
                   : isDragging
-                    ? "cursor-grabbing ring-4 ring-blue-500 ring-offset-4 ring-offset-background"
+                    ? "cursor-grabbing ring-4 ring-brand-500 ring-offset-4 ring-offset-background"
                     : displayZoom > 0
                       ? "cursor-grab ring-2 ring-border hover:ring-muted-foreground/50"
                       : "cursor-pointer ring-2 ring-border",
@@ -825,10 +825,10 @@ export default function Editor() {
                     onClick={() => dispatch(setSquareTopEnabled(!squareTop))}
                     className={cn(
                       "flex h-8 shrink-0 items-center justify-center rounded-full",
-                      "border border-zinc-600/70 bg-zinc-900/80 shadow-md backdrop-blur-md",
-                      "text-zinc-400 transition-colors hover:border-zinc-500 hover:text-zinc-200",
+                      "border border-stone-600/70 bg-stone-900/80 shadow-md backdrop-blur-md",
+                      "text-stone-400 transition-colors hover:border-stone-500 hover:text-stone-200",
                       squareTop &&
-                        "border-blue-400/50 bg-blue-500/15 text-blue-400 hover:text-blue-300",
+                        "border-brand-400/50 bg-brand-500/15 text-brand-400 hover:text-brand-300",
                     )}
                   >
                     <PanelTop className="h-3.5 w-3.5" />
@@ -840,7 +840,7 @@ export default function Editor() {
                     : "Square Top portrait mode"}
                 </TooltipContent>
               </Tooltip>
-              <div className="h-72 min-h-0 max-h-[calc(100%-2.5rem)] rounded-2xl border border-zinc-600/70 bg-zinc-900/80 px-1 py-2.5 shadow-md backdrop-blur-md">
+              <div className="h-72 min-h-0 max-h-[calc(100%-2.5rem)] rounded-2xl border border-stone-600/70 bg-stone-900/80 px-1 py-2.5 shadow-md backdrop-blur-md">
                 <ZoomSlider
                   value={sliderFraming.zoom}
                   canvasAspect={aspectRatioValue}
@@ -873,7 +873,7 @@ export default function Editor() {
             "absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 z-20",
             "w-6 h-14 flex items-center justify-center",
             "bg-card border-2 border-border rounded-full shadow-lg",
-            "opacity-0 hover:opacity-100 transition-opacity hover:border-blue-500",
+            "opacity-0 hover:opacity-100 transition-opacity hover:border-brand-500",
             "group-hover:opacity-60",
             !sidebarOpen && "opacity-100",
           )}
@@ -893,8 +893,8 @@ export default function Editor() {
             onMouseDown={handleSidebarResizeStart}
             className={cn(
               "absolute left-0 top-0 bottom-0 w-2 -translate-x-1/2 z-10 cursor-col-resize",
-              "hover:bg-blue-500/30",
-              sidebarResizing && "bg-blue-500/40",
+              "hover:bg-brand-500/30",
+              sidebarResizing && "bg-brand-500/40",
             )}
             title="Drag to resize panel"
           />
@@ -937,7 +937,7 @@ export default function Editor() {
                     className={cn(
                       "flex-1 py-3 text-xs font-bold flex flex-col items-center gap-1 transition-all border-b-2",
                       activeTab === tab.id
-                        ? "border-blue-500 text-blue-500 bg-blue-500/10"
+                        ? "border-brand-500 text-brand-500 bg-brand-500/10"
                         : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50",
                     )}
                     onClick={() => setActiveTab(tab.id)}
@@ -948,7 +948,7 @@ export default function Editor() {
                       {tab.label}
                       {tab.id === "transcript" &&
                         transcriptionStatus === "pending" && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse" />
+                          <span className="h-1.5 w-1.5 rounded-full bg-brand-500 animate-pulse" />
                         )}
                     </span>
                   </button>
@@ -1468,7 +1468,7 @@ function TranscriptPanel({
                 className={cn(
                   "flex items-center gap-1.5 px-2 py-1 rounded-md font-semibold transition-colors",
                   editMode
-                    ? "bg-blue-600 text-white"
+                    ? "bg-brand-600 text-white"
                     : "hover:bg-muted"
                 )}
               >
@@ -1527,7 +1527,7 @@ function TranscriptPanel({
                 className={cn(
                   "rounded-xl p-4 transition-all",
                   isChunkActive
-                    ? "bg-blue-500/10 border-2 border-blue-500/30"
+                    ? "bg-brand-500/10 border-2 border-brand-500/30"
                     : "bg-muted/40 border-2 border-transparent hover:border-border",
                 )}
               >
@@ -1537,7 +1537,7 @@ function TranscriptPanel({
                     className={cn(
                       "text-[11px] font-mono font-bold px-2 py-1 rounded-md",
                       isChunkActive
-                        ? "bg-blue-500/15 text-blue-700 dark:text-blue-400"
+                        ? "bg-brand-500/15 text-brand-700 dark:text-brand-400"
                         : "bg-muted text-muted-foreground",
                     )}
                   >
@@ -1548,7 +1548,7 @@ function TranscriptPanel({
                     className={cn(
                       "text-[11px] font-mono font-bold px-2 py-1 rounded-md",
                       isChunkActive
-                        ? "bg-blue-500/15 text-blue-700 dark:text-blue-400"
+                        ? "bg-brand-500/15 text-brand-700 dark:text-brand-400"
                         : "bg-muted text-muted-foreground",
                     )}
                   >
@@ -1612,14 +1612,14 @@ function TranscriptPanel({
                         suppressContentEditableWarning
                         className={cn(
                           "rounded px-0.5 outline-none",
-                          !editMode && "cursor-pointer hover:bg-blue-500/20",
-                          !editMode && isActive && "bg-blue-600 text-white",
-                          editMode && "cursor-text border-b border-dashed border-blue-400 focus:border-solid focus:border-blue-500 focus:bg-blue-500/10",
-                          editMode && word.key === selectedKey && "border-solid border-blue-500 bg-blue-500/10",
+                          !editMode && "cursor-pointer hover:bg-brand-500/20",
+                          !editMode && isActive && "bg-brand-600 text-white",
+                          editMode && "cursor-text border-b border-dashed border-brand-400 focus:border-solid focus:border-brand-500 focus:bg-brand-500/10",
+                          editMode && word.key === selectedKey && "border-solid border-brand-500 bg-brand-500/10",
                           !editMode &&
                             !isActive &&
                             scriptTrim.inSelectedClip.has(word.key) &&
-                            "bg-blue-500/15",
+                            "bg-brand-500/15",
                           !editMode &&
                             scriptTrim.anyClips &&
                             !scriptTrim.inAnyClip.has(word.key) &&

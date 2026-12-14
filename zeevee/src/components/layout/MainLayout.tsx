@@ -110,10 +110,11 @@ export function MainLayout({ children }: MainLayoutProps) {
       >
         <Link
           to="/"
-          className="flex items-center gap-3 font-bold hover:opacity-80 transition-opacity"
+          aria-label="Qlio home"
+          className="flex items-center shrink-0 hover:opacity-85 transition-opacity"
         >
-          <img src="/qlio.svg" alt="" className="h-8 w-8" />
-          <span className="text-xl">Qlio</span>
+          <img src="/brand/qlio-logo-gold-light.svg" alt="Qlio" className="h-12 sm:h-14 w-auto dark:hidden" />
+          <img src="/brand/qlio-logo-gold-dark.svg" alt="Qlio" className="h-12 sm:h-14 w-auto hidden dark:block" />
         </Link>
 
         {/* Editor page info and actions in header */}
@@ -210,7 +211,7 @@ export function MainLayout({ children }: MainLayoutProps) {
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Avatar className="h-9 w-9 cursor-pointer border-2 border-border hover:border-blue-500 transition-colors">
+              <Avatar className="h-9 w-9 cursor-pointer border-2 border-border hover:border-brand-500 transition-colors">
                 <AvatarImage src="/placeholder-user.jpg" alt="User" />
                 <AvatarFallback className="bg-muted font-bold">
                   U

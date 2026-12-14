@@ -248,8 +248,8 @@ export function BriefControls({
                     className={cn(
                       "px-4 py-2 rounded-lg text-sm font-medium transition-all border-2",
                       retain === opt.value
-                        ? "bg-blue-600 border-blue-600 text-white shadow-md"
-                        : "bg-card border-border hover:border-blue-400 text-foreground",
+                        ? "bg-brand-600 border-brand-600 text-white shadow-md"
+                        : "bg-card border-border hover:border-brand-400 text-foreground",
                     )}
                   >
                     {opt.label}
@@ -286,7 +286,7 @@ export function BriefControls({
           onChange={(e) => setUserPrompt(e.target.value.slice(0, maxLength))}
           onKeyDown={(e) => e.stopPropagation()}
           placeholder="e.g. Keep the Mara/Elias thread and drop the subplot entirely."
-          className="w-full h-28 px-3 py-2.5 text-sm rounded-lg bg-card border-2 border-dashed border-border focus:border-blue-400 focus:border-solid focus:outline-none resize-y placeholder:text-muted-foreground/50"
+          className="w-full h-28 px-3 py-2.5 text-sm rounded-lg bg-card border-2 border-dashed border-border focus:border-brand-400 focus:border-solid focus:outline-none resize-y placeholder:text-muted-foreground/50"
         />
       </Field>
     </div>
@@ -338,8 +338,8 @@ function OptionGrid({
                   "flex flex-col items-center gap-1 p-2.5 rounded-lg border-2 transition-all",
                   isDisabled && "cursor-not-allowed opacity-50",
                   selected && !isDisabled
-                    ? "bg-blue-600 border-blue-600 text-white shadow-md"
-                    : "bg-card border-border hover:border-blue-400",
+                    ? "bg-brand-600 border-brand-600 text-white shadow-md"
+                    : "bg-card border-border hover:border-brand-400",
                 )}
               >
                 <opt.icon
@@ -405,7 +405,7 @@ function NumberField({
           e.stopPropagation();
           if (e.key === "Enter") commit();
         }}
-        className="w-full px-3 py-2 text-sm rounded-lg bg-card border-2 border-border focus:border-blue-400 focus:outline-none"
+        className="w-full px-3 py-2 text-sm rounded-lg bg-card border-2 border-border focus:border-brand-400 focus:outline-none"
       />
     </div>
   );

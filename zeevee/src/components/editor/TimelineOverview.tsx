@@ -51,7 +51,7 @@ export function TimelineOverview({
   return (
     <div
       ref={ref}
-      className="relative h-4 mx-6 mr-3 mb-1 rounded-sm bg-secondary/60 dark:bg-zinc-800/50 cursor-pointer touch-none"
+      className="relative h-4 mx-6 mr-3 mb-1 rounded-sm bg-secondary/60 dark:bg-stone-800/50 cursor-pointer touch-none"
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -73,7 +73,7 @@ export function TimelineOverview({
           key={s.id}
           className={cn(
             "absolute top-[3px] bottom-[3px] rounded-[1px] pointer-events-none",
-            s.selected ? "bg-blue-400" : "bg-blue-600/70",
+            s.selected ? "bg-brand-400" : "bg-brand-600/70",
           )}
           style={{
             left: `${s.from * 100}%`,

@@ -1985,7 +1985,7 @@ export function Timeline({
                                     );
                                   }}
                                 >
-                                  <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card dark:bg-zinc-800 border border-red-500/60 group-hover:border-red-400 flex items-center justify-center transition-colors shadow-sm">
+                                  <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card dark:bg-stone-800 border border-red-500/60 group-hover:border-red-400 flex items-center justify-center transition-colors shadow-sm">
                                     <span className="text-[9px] font-bold text-red-500 dark:text-red-400 group-hover:text-red-600 dark:group-hover:text-red-300 leading-none">
                                       x
                                     </span>
@@ -2070,7 +2070,7 @@ export function Timeline({
                                   }}
                                 >
                                   <div className="absolute left-1/2 top-0 bottom-0 w-px -translate-x-1/2 bg-red-500/50 group-hover:bg-red-500" />
-                                  <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card dark:bg-zinc-800 border border-red-500/60 group-hover:border-red-400 flex items-center justify-center transition-colors shadow-sm">
+                                  <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card dark:bg-stone-800 border border-red-500/60 group-hover:border-red-400 flex items-center justify-center transition-colors shadow-sm">
                                     <span className="text-[9px] font-bold text-red-500 dark:text-red-400 group-hover:text-red-600 dark:group-hover:text-red-300 leading-none">
                                       +
                                     </span>
@@ -2092,7 +2092,7 @@ export function Timeline({
 
           {/* Video track */}
           <div
-            className="timeline-lane relative shrink-0 rounded cursor-pointer bg-secondary/70 dark:bg-zinc-800/50 border border-border/50"
+            className="timeline-lane relative shrink-0 rounded cursor-pointer bg-secondary/70 dark:bg-stone-800/50 border border-border/50"
             onClick={handleTrackClick}
           >
             {/* Time tick marks */}
@@ -2120,10 +2120,10 @@ export function Timeline({
                   className={cn(
                     "absolute inset-y-0 cursor-pointer rounded",
                     selectedId === segment.id && selectionMode === "segment"
-                      ? "bg-blue-500 ring-2 ring-blue-400 z-10"
+                      ? "bg-brand-500 ring-2 ring-brand-400 z-10"
                       : selectedId === segment.id
-                        ? "bg-blue-600/70 ring-2 ring-amber-400/60 z-10"
-                        : "bg-blue-600/70 hover:bg-blue-500/80",
+                        ? "bg-brand-600/70 ring-2 ring-amber-400/60 z-10"
+                        : "bg-brand-600/70 hover:bg-brand-500/80",
                   )}
                   style={{ left: `${left}px`, width: `${width}px` }}
                   onClick={(e) => handleSegmentClick(e, segment.id)}

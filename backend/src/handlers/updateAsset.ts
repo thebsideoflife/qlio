@@ -165,6 +165,28 @@ async function handlePoster(
   return reply(404, { error: "Not found" });
 }
 
+/**
+ * Joining title `childId` under `requestedId`: nest under that title's top
+ * title (groups stay one level deep), and never under itself.
+ */
+async function resolveParent(
+  childId: string,
+  requestedId: string,
+): Promise<{ id: string } | { error: string; status: number }> {
+  let id = requestedId;
+  for (let hop = 0; hop < 10; hop++) {
+    if (id === childId) return { error: "A title can't be joined under itself or one of its own titles", status: 400 };
+    const res = await docClient.send(
+      new GetCommand({ TableName: TABLE_NAME, Key: { assetId: id }, ProjectionExpression: "assetId, parentTitleId" }),
+    );
+    if (!res.Item) return { error: "That title no longer exists", status: 404 };
+    const next = res.Item.parentTitleId;
+    if (typeof next !== "string" || !next) return { id };
+    id = next;
+  }
+  return { error: "Those titles are nested too deeply", status: 400 };
+}
+
 export const handler: APIGatewayProxyHandler = async (event) => {
   // 1. Auth Check
   const authResult = await checkAuth(event);
@@ -209,13 +231,27 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       title?: unknown;
       showInfo?: unknown;
       category?: unknown;
+      parentTitleId?: unknown;
     };
+    // Join: show this title under another one (null takes it back out)
+    const hasParent = body.parentTitleId !== undefined;
+    let parentTitleId: string | null = null;
+    if (hasParent) {
+      if (body.parentTitleId !== null && (typeof body.parentTitleId !== "string" || !body.parentTitleId)) {
+        return reply(400, { error: "parentTitleId must be a title id or null" });
+      }
+      if (typeof body.parentTitleId === "string") {
+        const root = await resolveParent(assetId, body.parentTitleId);
+        if ("error" in root) return reply(root.status, { error: root.error });
+        parentTitleId = root.id;
+      }
+    }
     const hasTitle = body.title !== undefined;
     const hasShowInfo = body.showInfo !== undefined;
     const hasCategory = body.category !== undefined;
     const category = hasCategory ? normalizeAssetCategory(body.category) : null;
     if (
-      (!hasTitle && !hasShowInfo && !hasCategory) ||
+      (!hasTitle && !hasShowInfo && !hasCategory && !hasParent) ||
       (hasCategory && body.category !== null && !category) ||
       (hasTitle && (typeof body.title !== "string" || !body.title.trim())) ||
       (hasShowInfo &&
@@ -257,6 +293,15 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       }
     }
 
+    if (hasParent) {
+      if (parentTitleId) {
+        sets.push("parentTitleId = :pt");
+        values[":pt"] = parentTitleId;
+      } else {
+        removes.push("parentTitleId");
+      }
+    }
+
     await docClient.send(
       new UpdateCommand({
         TableName: TABLE_NAME,
@@ -278,6 +323,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         success: true,
         ...(showInfo ? { showInfo } : {}),
         ...(hasCategory ? { category } : {}),
+        ...(hasParent ? { parentTitleId } : {}),
       }),
     };
   } catch (error) {

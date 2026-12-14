@@ -51,6 +51,10 @@ export interface TitleActions {
   onChoosePoster: (asset: Asset) => void;
   onSetCategory: (asset: Asset, category: AssetCategory | null) => void;
   onDeleteTitle: (asset: Asset) => void;
+  onJoin: (asset: Asset) => void;
+  onUnjoin: (asset: Asset) => void;
+  /** Name of the title this one is joined under, if any. */
+  parentName: (asset: Asset) => string | null;
 }
 
 function TitleMenuItems({ asset, actions, ready }: { asset: Asset; actions: TitleActions; ready: boolean }) {
@@ -58,6 +62,11 @@ function TitleMenuItems({ asset, actions, ready }: { asset: Asset; actions: Titl
     <>
       {ready && (
         <DropdownMenuItem onSelect={() => actions.onNewVertical(asset)}>New vertical from this title</DropdownMenuItem>
+      )}
+      {actions.parentName(asset) ? (
+        <DropdownMenuItem onSelect={() => actions.onUnjoin(asset)}>Remove from “{actions.parentName(asset)}”</DropdownMenuItem>
+      ) : (
+        <DropdownMenuItem onSelect={() => actions.onJoin(asset)}>Join under another title…</DropdownMenuItem>
       )}
       <DropdownMenuItem onSelect={() => actions.onChoosePoster(asset)}>Poster art…</DropdownMenuItem>
       <DropdownMenuSub>
@@ -298,17 +307,21 @@ export function PosterSkeleton() {
 export function TitleGroupPoster({
   asset,
   projects,
+  titleCount = 1,
   onOpen,
   titleActions,
 }: {
   asset: Asset;
   projects: ProjectSummary[];
+  /** More than one when other titles are joined under this one. */
+  titleCount?: number;
   onOpen: () => void;
   titleActions: TitleActions;
 }) {
   const cover = projects.find((p) => p.thumbnailUrl) ?? projects[0];
-  const stacked = projects.length > 1;
-  const name = asset.series || asset.title;
+  const joined = titleCount > 1;
+  const stacked = projects.length > 1 || joined;
+  const name = asset.series || asset.title.replace(/\.(mp4|mov|m4v|mkv|webm)$/i, "");
   return (
     <div className={cn(POSTER_SIZE, "group relative")}>
       {stacked && (
@@ -320,7 +333,13 @@ export function TitleGroupPoster({
       <button
         type="button"
         onClick={onOpen}
-        aria-label={stacked ? `${name}: ${projects.length} verticals` : `Open ${projects[0]?.title || name}`}
+        aria-label={
+          joined
+            ? `${name}: ${titleCount} titles, ${projects.length} verticals`
+            : stacked
+              ? `${name}: ${projects.length} verticals`
+              : `Open ${projects[0]?.title || name}`
+        }
         className={cn(
           "absolute inset-0 overflow-hidden rounded-lg bg-muted text-left",
           "ring-offset-2 ring-offset-background transition-transform duration-200 ease-out",
@@ -331,7 +350,7 @@ export function TitleGroupPoster({
         <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
         {stacked && (
           <span className="absolute top-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
-            {projects.length} verticals
+            {joined ? `${titleCount} titles` : `${projects.length} verticals`}
           </span>
         )}
         <div className="absolute inset-x-0 bottom-0 p-3">
@@ -339,7 +358,9 @@ export function TitleGroupPoster({
             {stacked ? name : projects[0]?.title || "Untitled vertical"}
           </p>
           <p className="mt-0.5 text-[11px] text-white/70 truncate">
-            {stacked
+            {joined
+              ? `${projects.length} ${projects.length === 1 ? "vertical" : "verticals"}`
+              : stacked
               ? asset.series
                 ? asset.title
                 : `${projects.reduce((n, p) => n + p.segmentCount, 0)} clips`
@@ -350,7 +371,7 @@ export function TitleGroupPoster({
       <DropdownMenu>
         <MenuButton label={`More for ${asset.title}`} />
         <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuItem onSelect={onOpen}>{stacked ? "Show verticals" : "Open"}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onOpen}>{joined ? "Show titles" : stacked ? "Show verticals" : "Open"}</DropdownMenuItem>
           <DropdownMenuSeparator />
           <TitleMenuItems asset={asset} actions={titleActions} ready />
         </DropdownMenuContent>

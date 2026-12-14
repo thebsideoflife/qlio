@@ -114,7 +114,7 @@ export function ZoomSlider({
                   "transition-colors hover:text-foreground",
                   i === activeIndex
                     ? "text-foreground font-medium"
-                    : "text-zinc-500",
+                    : "text-stone-500",
                 )}
                 style={{ top: `${snap.zoom * 100}%`, transform: "translateY(-50%)" }}
               >
@@ -141,7 +141,7 @@ export function ZoomSlider({
             aria-valuenow={value}
             aria-valuetext={liveAspect}
           >
-            <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 rounded-full bg-zinc-600/80" />
+            <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 rounded-full bg-stone-600/80" />
 
             {snaps.map((snap, i) => (
               <div
@@ -152,7 +152,7 @@ export function ZoomSlider({
                 <div
                   className={cn(
                     "h-1 w-1 rounded-full",
-                    i === activeIndex ? "bg-white" : "bg-zinc-500",
+                    i === activeIndex ? "bg-white" : "bg-stone-500",
                   )}
                 />
               </div>
