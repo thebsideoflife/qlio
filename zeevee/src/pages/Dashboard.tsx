@@ -437,7 +437,7 @@ export default function Dashboard() {
           <Dialog open={!!asset} onOpenChange={(o) => !o && setOpenGroup(null)}>
             <DialogContent className="sm:max-w-[760px] max-h-[85vh] flex flex-col">
               <DialogHeader>
-                <DialogTitle className="pr-8">{asset?.series || asset?.title}</DialogTitle>
+                <DialogTitle className="pr-8">{asset?.series || asset?.title.replace(/\.(mp4|mov|m4v|mkv|webm)$/i, "")}</DialogTitle>
                 <p className="text-sm text-muted-foreground">
                   {members.length > 1
                     ? `${members.length} titles, ${total} ${total === 1 ? "vertical" : "verticals"}`
@@ -449,7 +449,7 @@ export default function Dashboard() {
                   ? members.map((m) => (
                       <section key={m.id} className="py-3 first:pt-1 border-b border-border last:border-b-0">
                         <div className="mb-2 flex items-center gap-3">
-                          <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{m.title}</h3>
+                          <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{m.title.replace(/\.(mp4|mov|m4v|mkv|webm)$/i, "")}</h3>
                           {m.id !== asset?.id && (
                             <Button variant="ghost" size="sm" onClick={() => titleActions.onUnjoin(m)}>
                               Remove from group

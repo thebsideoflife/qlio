@@ -321,7 +321,7 @@ export function TitleGroupPoster({
   const cover = projects.find((p) => p.thumbnailUrl) ?? projects[0];
   const joined = titleCount > 1;
   const stacked = projects.length > 1 || joined;
-  const name = asset.series || asset.title;
+  const name = asset.series || asset.title.replace(/\.(mp4|mov|m4v|mkv|webm)$/i, "");
   return (
     <div className={cn(POSTER_SIZE, "group relative")}>
       {stacked && (
