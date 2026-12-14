@@ -6,7 +6,13 @@
  */
 import { fmtTimecode } from "../iq-agent/ledger";
 import { SPORELABS_SONNET_MODEL, sporelabsChatCompletions } from "../sporelabs";
-import { STORY_MAP_PROMPT_VERSION, STORY_MAP_SYSTEM, STORY_MAP_TOOL } from "./prompts";
+import {
+  STORY_DETAIL_SYSTEM,
+  STORY_DETAIL_TOOL,
+  STORY_MAP_PROMPT_VERSION,
+  STORY_STRUCTURE_SYSTEM,
+  STORY_STRUCTURE_TOOL,
+} from "./prompts";
 import {
   buildSentences,
   edgeQualityAfter,
@@ -19,8 +25,14 @@ import { STORY_MAP_VERSION, UNIT_ROLES, type MomentKind, type StoryMap, type Sto
 
 /** Model for the read. Overridable so a stronger model can be tried on dev. */
 export const STORY_MAP_MODEL = process.env.SPORELABS_STORY_MODEL || SPORELABS_SONNET_MODEL;
-/** A long film's map is ~10k tokens of output; leave room. */
-const MAX_OUTPUT_TOKENS = 20_000;
+/** Pass 1 writes boundaries and titles only; pass 2 details a few units per call. */
+const STRUCTURE_MAX_TOKENS = 8_000;
+const DETAIL_MAX_TOKENS = 6_000;
+/** Units per detail call, and calls at once. */
+const DETAIL_BATCH = 6;
+const DETAIL_CONCURRENCY = 4;
+/** Lines of context shown either side of a detail batch. */
+const DETAIL_CONTEXT_SENTENCES = 6;
 /** ~120k tokens of script; past this the source is read in parts (not yet). */
 export const MAX_SCRIPT_CHARS = 420_000;
 /** A silence this long is shown in the script: the story may move without words. */
@@ -223,7 +235,90 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
 
 export class StoryMapError extends Error {}
 
-export async function buildStoryMap(src: StoryMapSource, opts: { timeoutMs?: number } = {}): Promise<StoryMap> {
+type Tool = { name: string; description: string; input_schema: Record<string, unknown> };
+
+/** One forced tool call; returns its parsed input. */
+async function callTool(system: string, user: string, tool: Tool, maxTokens: number, timeoutMs: number) {
+  const result = await sporelabsChatCompletions({
+    model: STORY_MAP_MODEL,
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+    tools: [{ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.input_schema } }],
+    toolChoice: { type: "function", function: { name: tool.name } },
+    maxTokens,
+    temperature: 0,
+    timeoutMs,
+    attempts: 2,
+  });
+  const call = result.toolCalls.find((c) => c.function.name === tool.name);
+  if (!call) throw new StoryMapError(`The model did not answer with ${tool.name} (finish: ${result.finishReason})`);
+  try {
+    return { input: JSON.parse(call.function.arguments) as Record<string, unknown>, usage: result.usage };
+  } catch {
+    throw new StoryMapError(result.finishReason === "length" ? `${tool.name} was cut off: the model ran out of output room` : `${tool.name} was not valid JSON`);
+  }
+}
+
+/** The big picture, for each detail call. */
+function renderBigPicture(structure: Record<string, unknown>): string {
+  const lines: string[] = [];
+  if (typeof structure.logline === "string") lines.push(`Logline: ${structure.logline}`);
+  if (typeof structure.kind === "string") lines.push(`Kind: ${structure.kind}${typeof structure.tone === "string" ? `; tone: ${structure.tone}` : ""}`);
+  for (const c of Array.isArray(structure.characters) ? (structure.characters as Record<string, unknown>[]) : []) {
+    lines.push(`Character: ${String(c.name)}: ${String(c.description ?? "")}`);
+  }
+  for (const st of Array.isArray(structure.storylines) ? (structure.storylines as Record<string, unknown>[]) : []) {
+    lines.push(`Storyline ${String(st.id)}: ${String(st.summary ?? "")}`);
+  }
+  const ending = structure.ending as Record<string, unknown> | null | undefined;
+  if (ending && typeof ending.summary === "string") lines.push(`Ending: ${ending.summary}`);
+  return lines.join("\n");
+}
+
+/** The script of a run of units, each marked, with a little context either side. */
+function renderBatchScript(sentences: Sentence[], units: StoryUnit[]): string {
+  const a = sentences.findIndex((x) => x.id === units[0].first);
+  const b = sentences.findIndex((x) => x.id === units[units.length - 1].last);
+  const lines: string[] = [];
+  const before = sentences.slice(Math.max(0, a - DETAIL_CONTEXT_SENTENCES), a);
+  if (before.length) lines.push("(context before, not part of these units)", ...before.map((x) => `${x.id} ${fmtTimecode(x.start)} ${x.text}`), "");
+  for (const u of units) {
+    lines.push(`=== ${u.id}: ${u.title} (${u.first}–${u.last}) ===`);
+    const ua = sentences.findIndex((x) => x.id === u.first);
+    const ub = sentences.findIndex((x) => x.id === u.last);
+    for (const x of sentences.slice(ua, ub + 1)) {
+      if (x.gapBefore >= SHOW_SILENCE_SEC) lines.push(`   [no dialogue for ${Math.round(x.gapBefore)}s]`);
+      lines.push(`${x.id} ${fmtTimecode(x.start)} ${x.text}`);
+    }
+    lines.push("");
+  }
+  const after = sentences.slice(b + 1, b + 1 + DETAIL_CONTEXT_SENTENCES);
+  if (after.length) lines.push("(context after, not part of these units)", ...after.map((x) => `${x.id} ${fmtTimecode(x.start)} ${x.text}`));
+  return lines.join("\n");
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }),
+  );
+  return out;
+}
+
+/**
+ * Two passes, so every answer stays short (one long answer timed out at the
+ * gateway): the whole script for the boundaries and the big picture, then the
+ * details of a few units per call, several calls at once.
+ */
+export async function buildStoryMap(src: StoryMapSource): Promise<StoryMap> {
   const sentences = buildSentences(src.words, src.duration);
   if (sentences.length === 0) throw new StoryMapError("This video has no dialogue to read");
   const script = renderScript(sentences);
@@ -231,41 +326,64 @@ export async function buildStoryMap(src: StoryMapSource, opts: { timeoutMs?: num
     throw new StoryMapError(`The script is too long to read in one pass (${Math.round(script.length / 1000)}k characters)`);
   }
   const coverage = dialogueCoverageOf(sentences, src.duration);
-  const user = `${renderFacts(src, sentences, coverage)}\n\n## The script\n\n${script}`;
+  const facts = renderFacts(src, sentences, coverage);
 
-  const result = await sporelabsChatCompletions({
-    model: STORY_MAP_MODEL,
-    messages: [
-      { role: "system", content: STORY_MAP_SYSTEM },
-      { role: "user", content: user },
-    ],
-    tools: [
-      {
-        type: "function",
-        function: { name: STORY_MAP_TOOL.name, description: STORY_MAP_TOOL.description, parameters: STORY_MAP_TOOL.input_schema },
-      },
-    ],
-    toolChoice: { type: "function", function: { name: STORY_MAP_TOOL.name } },
-    maxTokens: MAX_OUTPUT_TOKENS,
-    temperature: 0,
-    timeoutMs: opts.timeoutMs ?? 600_000,
-    attempts: 2,
+  // Pass 1: boundaries and the big picture
+  const structure = await callTool(
+    STORY_STRUCTURE_SYSTEM,
+    `${facts}\n\n## The script\n\n${script}`,
+    STORY_STRUCTURE_TOOL,
+    STRUCTURE_MAX_TOKENS,
+    280_000,
+  );
+  const tiled = normalizeStoryMap(structure.input, src, sentences, STORY_MAP_MODEL);
+
+  // Pass 2: details, a few units per call
+  const batches: StoryUnit[][] = [];
+  for (let i = 0; i < tiled.units.length; i += DETAIL_BATCH) batches.push(tiled.units.slice(i, i + DETAIL_BATCH));
+  const bigPicture = renderBigPicture(structure.input);
+  const details = await mapLimit(batches, DETAIL_CONCURRENCY, async (batch) => {
+    try {
+      const res = await callTool(
+        STORY_DETAIL_SYSTEM,
+        `${facts}\n\n## The whole video\n\n${bigPicture}\n\n## The units to detail: ${batch.map((u) => u.id).join(", ")}\n\n${renderBatchScript(sentences, batch)}`,
+        STORY_DETAIL_TOOL,
+        DETAIL_MAX_TOKENS,
+        200_000,
+      );
+      return { ok: true as const, input: res.input, usage: res.usage };
+    } catch (err) {
+      console.warn(`[StoryMap] details for ${batch[0].id}–${batch[batch.length - 1].id} failed:`, err);
+      return { ok: false as const, ids: batch.map((u) => u.id) };
+    }
   });
 
-  const call = result.toolCalls.find((c) => c.function.name === STORY_MAP_TOOL.name);
-  if (!call) throw new StoryMapError(`The model did not return a map (finish: ${result.finishReason})`);
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(call.function.arguments) as Record<string, unknown>;
-  } catch {
-    throw new StoryMapError(
-      result.finishReason === "length" ? "The map was cut off: the model ran out of output room" : "The model's map was not valid JSON",
-    );
+  // Merge: the tiled boundaries, with each unit's details
+  const byId = new Map<string, Record<string, unknown>>();
+  const moments: unknown[] = [];
+  const missing: string[] = [];
+  for (const d of details) {
+    if (!d.ok) {
+      missing.push(...d.ids);
+      continue;
+    }
+    for (const u of Array.isArray(d.input.units) ? (d.input.units as Record<string, unknown>[]) : []) {
+      if (typeof u?.id === "string") byId.set(u.id.trim().toUpperCase(), u);
+    }
+    if (Array.isArray(d.input.moments)) moments.push(...d.input.moments);
   }
-  const map = normalizeStoryMap(raw, src, sentences, STORY_MAP_MODEL);
+  const merged = {
+    ...structure.input,
+    moments,
+    units: tiled.units.map((u) => ({ ...(byId.get(u.id) ?? {}), first: u.first, last: u.last, title: u.title })),
+  };
+  const map = normalizeStoryMap(merged, src, sentences, STORY_MAP_MODEL);
+  map.repairs = [...tiled.repairs, ...map.repairs];
+  const undetailed = tiled.units.filter((u) => !byId.has(u.id)).map((u) => u.id);
+  if (undetailed.length) map.repairs.push(`No details for ${undetailed.join(", ")}${missing.length ? " (a detail call failed)" : ""}; scores default to 3`);
   console.log(
-    `[StoryMap] ${src.assetId}: ${sentences.length} sentences → ${map.units.length} units; ` +
-      `${result.usage.promptTokens} in / ${result.usage.completionTokens} out; repairs: ${map.repairs.length}`,
+    `[StoryMap] ${src.assetId}: ${sentences.length} sentences → ${map.units.length} units in ${batches.length + 1} calls; ` +
+      `structure ${structure.usage.promptTokens} in / ${structure.usage.completionTokens} out; repairs: ${map.repairs.length}`,
   );
   return map;
 }

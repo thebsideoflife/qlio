@@ -4,13 +4,11 @@
  */
 import { UNIT_ROLES } from "./types";
 
-export const STORY_MAP_PROMPT_VERSION = "story-map-1.0.0";
+export const STORY_MAP_PROMPT_VERSION = "story-map-1.1.0";
 
-export const STORY_MAP_SYSTEM = `You are a story editor. You read the full dialogue of a video once, closely, and break it into the story units an editor would cut it into. Your map is used for every cut made from this video afterwards: condensed versions, recaps, promos, social clips. A wrong boundary here becomes a broken clip later, so boundaries matter more than anything else you write.
+const UNIT_DEFINITION = `## What a story unit is
 
-## What a story unit is
-
-A unit is the smallest stretch that plays as a complete piece to someone who walks in at its first line: one dramatic situation, with the same people in the same place and time, that raises something and lands it (or deliberately leaves it hanging).
+A unit is the smallest stretch that plays as a complete piece to someone who walks in at its first line: one situation, with the same people in the same place and time, that raises something and lands it (or deliberately leaves it hanging).
 
 A new unit starts when the situation changes:
 - the scene moves: a new place, a jump in time, a different set of people talking
@@ -22,76 +20,114 @@ Do not split a unit:
 - right before a sentence that only makes sense with what came before it ("He said what?", "So that's it.", an answer to a question you cut off)
 - just because a different person speaks
 
-Length: most units run 20 seconds to 3 minutes. A long scene with several beats becomes several units, split where one beat has landed and the next begins. A one-line transition can be its own short unit; don't stretch it by absorbing half a scene.
+Length depends on the kind of video:
+- Scripted film and TV: usually 30 seconds to 3 minutes. A long scene with several beats becomes several units, split where one beat has landed and the next begins.
+- Sports: one play or one sequence per unit (an at-bat or a pitching duel, a possession, a drive, a rally, a goal with its replays and reaction), usually 15 seconds to 2 minutes. Dead time, commentary chatter and ad reads are their own short units, never glued onto a play.
+- Talk, interviews, documentaries, creator videos: one topic or one question-and-answer per unit, usually 30 seconds to 3 minutes.
+- Anything over 4 minutes must be one truly unbroken beat; otherwise split it.
 
-The first sentence of a unit should be a line a viewer can enter on. If the only possible boundary forces a unit to open on a line that depends on the previous unit, still make the split, and say so in notes.
+The first sentence of a unit should be a line a viewer can enter on. If the only possible boundary forces a unit to open on a line that depends on the previous unit, still make the split.
 
 ## Ground rules
 
 - Refer to sentences only by their ids (S1, S2, …). Never write a timestamp: code works out every time from the ids.
-- Units are in order and together cover every sentence from the first to the last, each sentence in exactly one unit. Opening silence belongs to the first unit, trailing silence to the last.
-- Use only names the dialogue gives. If someone is never named, describe them ("the detective", "her father"). If the show info names the series, you may use it, but do not supply character or place names from your own knowledge of the show.
-- Quotes and hooks point at sentences that exist in this script.
-- Be candid: a dull unit gets a low strength score. Producers rely on the scores to choose.
+- Use only names the dialogue gives. If someone is never named, describe them ("the detective", "her father"). If the show info names the series, you may use it, but do not supply character or place names from your own knowledge of the show.`;
+
+/** Pass 1: the whole script, the boundaries and the big picture. Short output. */
+export const STORY_STRUCTURE_SYSTEM = `You are a story editor. You read the full dialogue of a video once, closely, and break it into the story units an editor would cut it into. Your units are used for every cut made from this video afterwards: condensed versions, recaps, promos, social clips. A wrong boundary here becomes a broken clip later, so boundaries matter more than anything else.
+
+${UNIT_DEFINITION}
+
+## Your answer
+
+Units are in order and together cover every sentence from the first to the last, each sentence in exactly one unit. Opening silence belongs to the first unit, trailing silence to the last.
+
+For each unit give only its first and last sentence ids and a title: five words or fewer, concrete, the action and who or where ("Tony confronts the doctor"), never "Scene 3". Details come later in a second pass.
+
+Also give the big picture: a logline, the kind of video, its tone, the characters (as the dialogue names them), the storylines ("A" is the main one), and how it ends.
+
+Call submit_structure once.`;
+
+/** Pass 2: details for a run of units, read closely. */
+export const STORY_DETAIL_SYSTEM = `You are a story editor filling in the details of story units that were already cut from a video's script. You get the big picture of the whole video, then the script of a run of units, each marked with its id, plus a few lines of context on either side.
+
+${UNIT_DEFINITION}
 
 ## Fields per unit
 
-- title: five words or fewer, concrete: the action and who or where ("Tony confronts the doctor"), never "Scene 3"
 - summary: one or two sentences on what happens and why it matters to the story
 - who: the people in it; where: the place, if the dialogue makes it clear, else null
-- storyline: which storyline it advances ("A" is the main one), or null
+- storyline: which storyline it advances, or null
 - role: one of ${UNIT_ROLES.join(", ")}
 - standalone 1–5: 5 means a stranger would follow it and feel the payoff; 1 means it is meaningless out of context
-- strength 1–5: how compelling it is to watch
-- hook: the single best line in it to open a clip on, or null; payoff: the sentence where it lands, or null
+- strength 1–5: how compelling it is to watch. Be candid: a dull unit gets a low score; producers rely on the scores to choose.
+- hook: the best line in the unit to open a clip on (a sentence id inside the unit), or null; payoff: the sentence where it lands, or null
 - spoiler: true if it gives away a twist, a death, a reveal or the ending
 - needsVisual: true if the dialogue alone doesn't carry it (action, a montage, a reaction that matters)
-- notes: anything an editor must know, or null
+- notes: anything an editor must know (for example, that it opens on a line that depends on the previous unit), or null
 
-Call submit_story_map once with the whole map.`;
+Also list the moments in these units anyone cutting this video should know: hooks, quotable lines, reveals, laughs, cliffhangers.
 
-export const STORY_MAP_TOOL = {
-  name: "submit_story_map",
-  description: "Submit the complete story map for this video, once.",
+Call submit_unit_details once, with every unit you were given.`;
+
+const CHARACTERS = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["name", "description"],
+    properties: { name: { type: "string" }, description: { type: "string" }, firstSentence: { type: ["string", "null"] } },
+  },
+};
+
+export const STORY_STRUCTURE_TOOL = {
+  name: "submit_structure",
+  description: "Submit the units and the big picture, once.",
   input_schema: {
     type: "object",
-    required: ["logline", "kind", "tone", "characters", "storylines", "units", "moments", "ending"],
+    required: ["logline", "kind", "tone", "characters", "storylines", "units", "ending"],
     properties: {
       logline: { type: "string", description: "One sentence: what this video is." },
       kind: {
         type: "string",
-        enum: ["scripted_drama", "scripted_comedy", "reality", "documentary", "sports", "news", "talk", "music", "other"],
+        enum: ["scripted_drama", "scripted_comedy", "reality", "documentary", "sports", "news", "talk", "creator", "music", "other"],
       },
       tone: { type: "string", description: "A few words." },
-      characters: {
-        type: "array",
-        items: {
-          type: "object",
-          required: ["name", "description"],
-          properties: {
-            name: { type: "string" },
-            description: { type: "string" },
-            firstSentence: { type: ["string", "null"] },
-          },
-        },
-      },
+      characters: CHARACTERS,
       storylines: {
         type: "array",
-        items: {
-          type: "object",
-          required: ["id", "summary"],
-          properties: { id: { type: "string" }, summary: { type: "string" } },
-        },
+        items: { type: "object", required: ["id", "summary"], properties: { id: { type: "string" }, summary: { type: "string" } } },
       },
       units: {
         type: "array",
         items: {
           type: "object",
-          required: ["first", "last", "title", "summary", "who", "role", "standalone", "strength", "spoiler", "needsVisual"],
+          required: ["first", "last", "title"],
           properties: {
             first: { type: "string", description: "First sentence id, e.g. S12" },
             last: { type: "string", description: "Last sentence id (inclusive)" },
             title: { type: "string" },
+          },
+        },
+      },
+      ending: { type: ["object", "null"], properties: { summary: { type: "string" }, sentence: { type: ["string", "null"] } } },
+    },
+  },
+};
+
+export const STORY_DETAIL_TOOL = {
+  name: "submit_unit_details",
+  description: "Submit the details of every unit you were given, once.",
+  input_schema: {
+    type: "object",
+    required: ["units", "moments"],
+    properties: {
+      units: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["id", "summary", "who", "role", "standalone", "strength", "spoiler", "needsVisual"],
+          properties: {
+            id: { type: "string", description: "The unit id you were given, e.g. U7" },
             summary: { type: "string" },
             who: { type: "array", items: { type: "string" } },
             where: { type: ["string", "null"] },
@@ -109,7 +145,6 @@ export const STORY_MAP_TOOL = {
       },
       moments: {
         type: "array",
-        description: "The handful of lines anyone cutting this should know: hooks, quotable lines, reveals, laughs, cliffhangers.",
         items: {
           type: "object",
           required: ["sentence", "kind", "why"],
@@ -119,10 +154,6 @@ export const STORY_MAP_TOOL = {
             why: { type: "string" },
           },
         },
-      },
-      ending: {
-        type: ["object", "null"],
-        properties: { summary: { type: "string" }, sentence: { type: ["string", "null"] } },
       },
     },
   },

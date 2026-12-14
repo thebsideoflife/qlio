@@ -6,7 +6,7 @@
 import type { EdgeQuality, Sentence } from "./sentences";
 
 /** Bump when the shape or the prompt changes enough to rebuild old maps. */
-export const STORY_MAP_VERSION = 1;
+export const STORY_MAP_VERSION = 2;
 
 export type UnitRole =
   | "cold_open"
