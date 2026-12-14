@@ -113,8 +113,8 @@ export function MainLayout({ children }: MainLayoutProps) {
           aria-label="Qlio home"
           className="flex items-center shrink-0 hover:opacity-85 transition-opacity"
         >
-          <img src="/brand/qlio-logo-gold-light.svg" alt="Qlio" className="h-8 sm:h-9 w-auto dark:hidden" />
-          <img src="/brand/qlio-logo-gold-dark.svg" alt="Qlio" className="h-8 sm:h-9 w-auto hidden dark:block" />
+          <img src="/brand/qlio-logo-gold-light.svg" alt="Qlio" className="h-12 sm:h-14 w-auto dark:hidden" />
+          <img src="/brand/qlio-logo-gold-dark.svg" alt="Qlio" className="h-12 sm:h-14 w-auto hidden dark:block" />
         </Link>
 
         {/* Editor page info and actions in header */}

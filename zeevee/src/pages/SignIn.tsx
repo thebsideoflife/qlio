@@ -22,8 +22,8 @@ export default function SignIn() {
       <Card className="w-full max-w-md">
         <CardHeader>
           <div className="flex justify-center mb-2">
-            <img src="/brand/qlio-logo-gold-light.svg" alt="Qlio" className="h-16 w-auto dark:hidden" />
-            <img src="/brand/qlio-logo-gold-dark.svg" alt="Qlio" className="h-16 w-auto hidden dark:block" />
+            <img src="/brand/qlio-logo-gold-light.svg" alt="Qlio" className="h-28 w-auto dark:hidden" />
+            <img src="/brand/qlio-logo-gold-dark.svg" alt="Qlio" className="h-28 w-auto hidden dark:block" />
           </div>
           <CardTitle className="text-center text-2xl font-bold">
             Sign In to Qlio
