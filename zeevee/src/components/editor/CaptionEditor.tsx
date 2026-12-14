@@ -551,7 +551,7 @@ export function CaptionEditor() {
                     />
                   ))}
                   <button
-                    className="w-9 h-9 rounded-lg border-2 border-dashed border-border flex items-center justify-center text-muted-foreground hover:border-blue-400 transition-colors"
+                    className="w-9 h-9 rounded-lg border-2 border-dashed border-border flex items-center justify-center text-muted-foreground hover:border-brand-400 transition-colors"
                     onClick={() => setBrandColors([])}
                     title="Clear brand colors"
                   >

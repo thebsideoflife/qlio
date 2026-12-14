@@ -40,7 +40,23 @@ export default {
   			card: {
   				DEFAULT: 'hsl(var(--card))',
   				foreground: 'hsl(var(--card-foreground))'
-  			}
+  			},
+  			// Qlio orange (logo #FF6A33 = 500): timeline, playhead, selections, links
+  			brand: {
+  				50: '#FFF4EE',
+  				100: '#FFE4D6',
+  				200: '#FFC8AE',
+  				300: '#FFA47F',
+  				400: '#FF8559',
+  				500: '#FF6A33',
+  				600: '#E5501A',
+  				700: '#B93E12',
+  				800: '#923314',
+  				900: '#762C14',
+  				950: '#401407'
+  			},
+  			// The gold of the logo's screen
+  			gold: 'hsl(var(--gold))'
   		},
   		borderRadius: {
   			lg: 'var(--radius)',

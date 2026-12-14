@@ -332,9 +332,9 @@ export function AssetCard({
       <div
         ref={cardRef}
         className={cn(
-          "rounded-xl overflow-hidden bg-card border-2 cursor-pointer transition-all duration-200 hover:border-blue-500/50 hover:shadow-lg",
+          "rounded-xl overflow-hidden bg-card border-2 cursor-pointer transition-all duration-200 hover:border-brand-500/50 hover:shadow-lg",
           isSelected
-            ? "border-blue-500 shadow-lg shadow-blue-500/20"
+            ? "border-brand-500 shadow-lg shadow-brand-500/20"
             : "border-border",
           "group",
         )}
@@ -350,7 +350,7 @@ export function AssetCard({
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
           {(isSelected || isRecent) && (
             <div className="absolute top-2 right-2">
-              <Badge className="bg-blue-600/90 text-white border-0 text-[10px] px-2 py-0.5 font-semibold backdrop-blur-sm">
+              <Badge className="bg-brand-600/90 text-white border-0 text-[10px] px-2 py-0.5 font-semibold backdrop-blur-sm">
                 {isSelected ? "Selected" : "Recent"}
               </Badge>
             </div>
@@ -360,7 +360,7 @@ export function AssetCard({
             ((asset.status === "processing" || asset.status === "indexing") &&
               asset.processing)) && (
             <div className="absolute top-2 left-2">
-              <Badge className="bg-blue-600 text-white border-0 text-[10px] px-2 py-0.5 font-semibold">
+              <Badge className="bg-brand-600 text-white border-0 text-[10px] px-2 py-0.5 font-semibold">
                 <Loader2 className="h-2.5 w-2.5 animate-spin mr-1" />
                 {currentStageLabel || asset.status}
               </Badge>
@@ -386,7 +386,7 @@ export function AssetCard({
       <div
         className={cn(
           "rounded-xl overflow-hidden bg-card border-2 shadow-2xl",
-          isSelected ? "border-blue-500" : "border-border",
+          isSelected ? "border-brand-500" : "border-border",
         )}
       >
         {/* Hero Section - 16:9 landscape */}
@@ -402,7 +402,7 @@ export function AssetCard({
 
           {isSelected && (
             <div className="absolute top-3 right-3 z-10">
-              <Badge className="bg-blue-600 text-white border-0 backdrop-blur-md text-xs px-2.5 py-1 font-semibold">
+              <Badge className="bg-brand-600 text-white border-0 backdrop-blur-md text-xs px-2.5 py-1 font-semibold">
                 Selected
               </Badge>
             </div>
@@ -413,7 +413,7 @@ export function AssetCard({
             {asset.status === "uploading" ||
             ((asset.status === "processing" || asset.status === "indexing") &&
               asset.processing) ? (
-              <Badge className="bg-blue-600 text-white border-0 backdrop-blur-md text-xs px-2.5 py-1 font-semibold">
+              <Badge className="bg-brand-600 text-white border-0 backdrop-blur-md text-xs px-2.5 py-1 font-semibold">
                 {asset.status === "uploading" ? (
                   <>
                     <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
@@ -512,7 +512,7 @@ export function AssetCard({
           {/* Projects/Scenes List */}
           {!isReady ? (
             <div className="text-center py-8 text-sm text-muted-foreground">
-              <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-blue-500" />
+              <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-brand-500" />
               <span className="text-xs font-medium">Processing...</span>
             </div>
           ) : loadingProjects ? (
@@ -585,7 +585,7 @@ export function AssetCard({
                               onSave={(newTitle) =>
                                 handleUpdateProjectTitle(project.projectId, newTitle)
                               }
-                              className="text-sm font-semibold text-foreground hover:text-blue-400"
+                              className="text-sm font-semibold text-foreground hover:text-brand-400"
                               inputClassName="bg-muted border-border text-foreground h-7 text-sm"
                               showEditIcon
                             />

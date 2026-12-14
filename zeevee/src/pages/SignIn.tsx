@@ -18,11 +18,12 @@ export default function SignIn() {
   };
 
   return (
-    <div className="flex h-screen w-full items-center justify-center bg-gray-100 dark:bg-gray-900">
+    <div className="flex h-screen w-full items-center justify-center bg-background">
       <Card className="w-full max-w-md">
         <CardHeader>
           <div className="flex justify-center mb-2">
-            <img src="/qlio.svg" alt="Qlio" className="h-12 w-12" />
+            <img src="/brand/qlio-logo-gold-light.svg" alt="Qlio" className="h-16 w-auto dark:hidden" />
+            <img src="/brand/qlio-logo-gold-dark.svg" alt="Qlio" className="h-16 w-auto hidden dark:block" />
           </div>
           <CardTitle className="text-center text-2xl font-bold">
             Sign In to Qlio

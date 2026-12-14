@@ -233,7 +233,7 @@ export function IQAgentPanel({
                 onClick={() =>
                   submitDraft(suggestion, agent.openQuestion?.questionId)
                 }
-                className="rounded-full border-2 border-blue-500/30 bg-blue-500/5 px-3 py-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/15 disabled:opacity-50"
+                className="rounded-full border-2 border-brand-500/30 bg-brand-500/5 px-3 py-1 text-xs font-medium text-brand-600 dark:text-brand-400 hover:bg-brand-500/15 disabled:opacity-50"
               >
                 {suggestion}
               </button>
@@ -246,7 +246,7 @@ export function IQAgentPanel({
             <Button
               onClick={startRun}
               disabled={!inputs || busy}
-              className="w-full h-11 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-lg font-semibold text-sm"
+              className="w-full h-11 bg-brand-500 hover:bg-brand-400 text-[#1A0E08] shadow-lg font-semibold text-sm"
             >
               {busy ? (
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -258,7 +258,7 @@ export function IQAgentPanel({
           </div>
         ) : (
           <div className="p-3">
-            <div className="rounded-lg border-2 border-border bg-card focus-within:border-blue-400/70 transition-colors">
+            <div className="rounded-lg border-2 border-border bg-card focus-within:border-brand-400/70 transition-colors">
               <textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value.slice(0, 8000))}
@@ -372,8 +372,8 @@ function Header({
   return (
     <div className="border-b bg-muted/50 shrink-0">
       <div className="flex items-center gap-2 px-4 py-3 min-w-0">
-        <div className="p-1.5 rounded-md bg-blue-500/10 shrink-0">
-          <Wand2 className="h-4 w-4 text-blue-500" />
+        <div className="p-1.5 rounded-md bg-brand-500/10 shrink-0">
+          <Wand2 className="h-4 w-4 text-brand-500" />
         </div>
         <span className="font-semibold shrink-0">IQ Editor</span>
         <div className="ml-auto flex items-center gap-2 min-w-0">
@@ -381,7 +381,7 @@ function Header({
             <span
               className={cn(
                 "flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider min-w-0 max-w-[10rem]",
-                pill.tone === "active" && "bg-blue-500/15 text-blue-500",
+                pill.tone === "active" && "bg-brand-500/15 text-brand-500",
                 pill.tone === "attention" && "bg-amber-500/15 text-amber-600 dark:text-amber-400",
                 pill.tone === "error" && "bg-destructive/15 text-destructive",
                 pill.tone === "idle" && "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
@@ -404,7 +404,7 @@ function Header({
 function ThinkingIndicator({ stage }: { stage?: string }) {
   return (
     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
+      <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-500" />
       <span>
         {stage && stage in STAGE_LABELS
           ? STAGE_LABELS[stage as keyof typeof STAGE_LABELS]

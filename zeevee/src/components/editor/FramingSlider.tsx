@@ -75,7 +75,7 @@ export function FramingSlider({
       } position\nDouble-click to center`}
     >
       <div
-        className={`relative rounded-full border border-zinc-600/90 bg-zinc-900/85 backdrop-blur-sm shadow-lg hover:border-zinc-500 transition-colors overflow-hidden ${trackSize} ${
+        className={`relative rounded-full border border-stone-600/90 bg-stone-900/85 backdrop-blur-sm shadow-lg hover:border-stone-500 transition-colors overflow-hidden ${trackSize} ${
           isHorizontal ? "cursor-ew-resize" : "cursor-ns-resize"
         }`}
         onMouseDown={handleMouseDown}
@@ -87,13 +87,13 @@ export function FramingSlider({
         {/* Direction hints at track ends */}
         {isHorizontal ? (
           <>
-            <ChevronLeft className="absolute left-0.5 top-1/2 -translate-y-1/2 h-3 w-3 text-zinc-500/90 pointer-events-none" />
-            <ChevronRight className="absolute right-0.5 top-1/2 -translate-y-1/2 h-3 w-3 text-zinc-500/90 pointer-events-none" />
+            <ChevronLeft className="absolute left-0.5 top-1/2 -translate-y-1/2 h-3 w-3 text-stone-500/90 pointer-events-none" />
+            <ChevronRight className="absolute right-0.5 top-1/2 -translate-y-1/2 h-3 w-3 text-stone-500/90 pointer-events-none" />
           </>
         ) : (
           <>
-            <ChevronUp className="absolute top-0.5 left-1/2 -translate-x-1/2 h-3 w-3 text-zinc-500/90 pointer-events-none" />
-            <ChevronDown className="absolute bottom-0.5 left-1/2 -translate-x-1/2 h-3 w-3 text-zinc-500/90 pointer-events-none" />
+            <ChevronUp className="absolute top-0.5 left-1/2 -translate-x-1/2 h-3 w-3 text-stone-500/90 pointer-events-none" />
+            <ChevronDown className="absolute bottom-0.5 left-1/2 -translate-x-1/2 h-3 w-3 text-stone-500/90 pointer-events-none" />
           </>
         )}
 
@@ -106,7 +106,7 @@ export function FramingSlider({
 
         {/* Proportional block - represents the viewport window */}
         <div
-          className={`absolute z-10 rounded-full bg-white shadow-md border border-zinc-300/80 flex items-center justify-center overflow-hidden ${handleInset}`}
+          className={`absolute z-10 rounded-full bg-white shadow-md border border-stone-300/80 flex items-center justify-center overflow-hidden ${handleInset}`}
           style={
             isHorizontal
               ? {
@@ -122,12 +122,12 @@ export function FramingSlider({
           }
         >
           {isHorizontal ? (
-            <div className="flex items-center gap-px text-zinc-500 pointer-events-none">
+            <div className="flex items-center gap-px text-stone-500 pointer-events-none">
               <ChevronLeft className="h-2.5 w-2.5 shrink-0" strokeWidth={2.5} />
               <ChevronRight className="h-2.5 w-2.5 shrink-0" strokeWidth={2.5} />
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-px text-zinc-500 pointer-events-none">
+            <div className="flex flex-col items-center gap-px text-stone-500 pointer-events-none">
               <ChevronUp className="h-2.5 w-2.5 shrink-0" strokeWidth={2.5} />
               <ChevronDown className="h-2.5 w-2.5 shrink-0" strokeWidth={2.5} />
             </div>

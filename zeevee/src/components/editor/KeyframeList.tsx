@@ -154,7 +154,7 @@ export function KeyframeList() {
             className={cn(
               "flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono font-semibold transition-all border cursor-pointer",
               isSelected
-                ? "bg-blue-500/15 border-blue-500/40 text-foreground"
+                ? "bg-brand-500/15 border-brand-500/40 text-foreground"
                 : "bg-muted/30 border-transparent hover:bg-muted/50 text-muted-foreground hover:text-foreground",
             )}
             onClick={() => dispatch(selectKeyframe(kf.id))}
@@ -162,7 +162,7 @@ export function KeyframeList() {
             <div
               className={cn(
                 "w-1.5 h-1.5 rounded-full shrink-0",
-                kf.isAiGenerated ? "bg-purple-400" : "bg-blue-400",
+                kf.isAiGenerated ? "bg-gold" : "bg-brand-400",
               )}
             />
             <span>{formatFrameLabel(kf.time, segment.startTime, sourceFps)}</span>
@@ -195,7 +195,7 @@ export function KeyframeList() {
         className={cn(
           "flex items-center gap-1 px-2 h-6 rounded-md border text-[10px] font-semibold transition-all",
           canPlaceAtPlayhead
-            ? "border-dashed border-blue-500/50 text-blue-400 hover:bg-blue-500/10"
+            ? "border-dashed border-brand-500/50 text-brand-400 hover:bg-brand-500/10"
             : "border-dashed border-border text-muted-foreground/50 cursor-not-allowed",
         )}
         title={
@@ -219,7 +219,7 @@ export function KeyframeList() {
         className={cn(
           "flex items-center gap-1 px-2 h-6 rounded-md border text-[10px] font-semibold transition-all",
           canMoveSelected
-            ? "border-dashed border-blue-500/50 text-blue-400 hover:bg-blue-500/10"
+            ? "border-dashed border-brand-500/50 text-brand-400 hover:bg-brand-500/10"
             : "border-dashed border-border text-muted-foreground/50 cursor-not-allowed",
         )}
         title={

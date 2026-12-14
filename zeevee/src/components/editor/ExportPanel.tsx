@@ -2366,7 +2366,7 @@ function SceneThumbnail({
         )}
         {flags.length > 0 && (
           <span
-            className="absolute top-1 right-1 rounded bg-amber-400 px-1 text-[9px] font-bold text-zinc-900"
+            className="absolute top-1 right-1 rounded bg-amber-400 px-1 text-[9px] font-bold text-stone-900"
             title={flags.join("\n")}
           >
             {flags.length} flag{flags.length > 1 ? "s" : ""}

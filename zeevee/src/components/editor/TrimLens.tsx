@@ -108,7 +108,7 @@ function FramePreview({
             className="w-full h-full object-contain pointer-events-none"
           />
         ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-[10px] text-zinc-500">
+          <div className="absolute inset-0 flex items-center justify-center text-[10px] text-stone-500">
             No frame
           </div>
         )}
@@ -374,7 +374,7 @@ export function TrimLens({
               onClick={() => onEdgeChange(e)}
               className={cn(
                 "px-2.5 h-7",
-                edge === e ? "bg-amber-400 text-zinc-900" : "hover:bg-muted text-muted-foreground",
+                edge === e ? "bg-amber-400 text-stone-900" : "hover:bg-muted text-muted-foreground",
               )}
             >
               {e === "start" ? "In" : "Out"}
@@ -473,7 +473,7 @@ export function TrimLens({
 
         <div
           ref={stripRef}
-          className="relative flex-1 min-w-0 h-[100px] rounded-md bg-secondary/60 dark:bg-zinc-900/70 border border-border/60 overflow-hidden cursor-grab active:cursor-grabbing touch-none"
+          className="relative flex-1 min-w-0 h-[100px] rounded-md bg-secondary/60 dark:bg-stone-900/70 border border-border/60 overflow-hidden cursor-grab active:cursor-grabbing touch-none"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -509,9 +509,9 @@ export function TrimLens({
                 data-word-index={i}
                 className={cn(
                   "absolute top-1 h-[20px] rounded-sm border-l px-0.5 text-[11px] leading-[20px] overflow-hidden whitespace-nowrap cursor-pointer z-10",
-                  "hover:bg-amber-400 hover:text-zinc-900 hover:border-amber-500 hover:overflow-visible hover:z-30",
+                  "hover:bg-amber-400 hover:text-stone-900 hover:border-amber-500 hover:overflow-visible hover:z-30",
                   inClip
-                    ? "bg-blue-500/25 border-blue-300/60 text-foreground"
+                    ? "bg-brand-500/25 border-brand-300/60 text-foreground"
                     : "bg-foreground/5 border-foreground/20 text-muted-foreground",
                 )}
                 style={{ left: X(w.start), width: Math.max(2, (w.end - w.start) * pps) }}
@@ -536,7 +536,7 @@ export function TrimLens({
                 key={s.id}
                 className={cn(
                   "absolute top-[26px] h-[40px] rounded-sm pointer-events-none",
-                  active ? "bg-blue-500/80" : "bg-blue-600/30",
+                  active ? "bg-brand-500/80" : "bg-brand-600/30",
                 )}
                 style={{ left, width: Math.max(1, right - left) }}
               />
@@ -560,7 +560,7 @@ export function TrimLens({
                 <div
                   className={cn(
                     "h-full rounded-full",
-                    active ? "w-1 bg-amber-400" : "w-0.5 bg-blue-200",
+                    active ? "w-1 bg-amber-400" : "w-0.5 bg-brand-200",
                   )}
                 />
               </div>

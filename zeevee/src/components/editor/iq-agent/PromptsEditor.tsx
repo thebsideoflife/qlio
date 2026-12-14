@@ -112,7 +112,7 @@ export function PromptsEditor({
           Prompts
         </span>
         {overriddenCount > 0 && (
-          <span className="rounded-full bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-500">
+          <span className="rounded-full bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-brand-500">
             {overriddenCount}
           </span>
         )}
@@ -162,7 +162,7 @@ export function PromptsEditor({
                   />
                   <span className="text-xs font-semibold">{prompt.label}</span>
                   {isOverridden && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-brand-500" />
                   )}
                 </button>
 
@@ -187,7 +187,7 @@ export function PromptsEditor({
                       }
                       onKeyDown={(e) => e.stopPropagation()}
                       spellCheck={false}
-                      className="w-full h-64 px-2.5 py-2 text-[11px] font-mono leading-relaxed rounded-md bg-muted/40 border focus:border-blue-400 focus:outline-none resize-y"
+                      className="w-full h-64 px-2.5 py-2 text-[11px] font-mono leading-relaxed rounded-md bg-muted/40 border focus:border-brand-400 focus:outline-none resize-y"
                     />
                     <Button
                       variant="ghost"

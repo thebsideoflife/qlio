@@ -85,10 +85,10 @@ function ThreadRow({ item }: { item: ThreadItem }) {
     case "stage":
       return (
         <div className="flex items-center gap-2 pt-1 min-w-0">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-500/80 shrink-0">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-brand-500/80 shrink-0">
             {item.label}
           </span>
-          <div className="h-px flex-1 bg-blue-500/15 min-w-4" />
+          <div className="h-px flex-1 bg-brand-500/15 min-w-4" />
           {item.note && (
             <span className="text-[10px] text-muted-foreground truncate min-w-0">
               {item.note}
@@ -102,8 +102,8 @@ function ThreadRow({ item }: { item: ThreadItem }) {
 
     case "question":
       return (
-        <div className="rounded-lg border-2 border-blue-500/30 bg-blue-500/5 p-3">
-          <div className="flex items-center gap-1.5 mb-1 text-blue-500">
+        <div className="rounded-lg border-2 border-brand-500/30 bg-brand-500/5 p-3">
+          <div className="flex items-center gap-1.5 mb-1 text-brand-500">
             <HelpCircle className="h-3.5 w-3.5" />
             <span className="text-[10px] font-bold uppercase tracking-wider">
               Needs your call
@@ -123,7 +123,7 @@ function ThreadRow({ item }: { item: ThreadItem }) {
               <CircleCheck className="h-3.5 w-3.5 text-emerald-500" />
             )
           ) : (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-500" />
           )}
           <Crop className="h-3 w-3" />
           <span>
@@ -241,7 +241,7 @@ function UserBubble({ text, isBrief }: { text: string; isBrief: boolean }) {
 
   return (
     <div className="flex justify-end">
-      <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-blue-600 px-3.5 py-2 text-sm text-white whitespace-pre-wrap">
+      <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-brand-600 px-3.5 py-2 text-sm text-white whitespace-pre-wrap">
         {text}
       </div>
     </div>
@@ -272,7 +272,7 @@ function ToolRow({ item }: { item: ToolItem }) {
         className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left disabled:cursor-default min-w-0"
       >
         {!item.done ? (
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-500" />
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand-500" />
         ) : item.ok ? (
           <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         ) : (
