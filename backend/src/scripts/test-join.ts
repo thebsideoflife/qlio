@@ -41,10 +41,10 @@ check("target keeps the first frame size, short side at most 1080", () => {
   assert.deepEqual(joinTarget([src({ width: 1080, height: 1920 })]), { width: 1080, height: 1920, fps: "30000/1001" });
   assert.deepEqual(joinTarget([src({ width: 853, height: 480 })]), { width: 854, height: 480, fps: "30000/1001" });
 });
-check("pieces cover every source in order, at most 5 minutes each", () => {
+check("pieces cover every source in order, at most 10 minutes each", () => {
   const pieces = planPieces([1500, 300]);
-  assert.deepEqual(pieces.map((p) => [p.source, p.start, p.duration]), [[0, 0, 300], [0, 300, 300], [0, 600, 300], [0, 900, 300], [0, 1200, 300], [1, 0, 300]]);
-  assert.deepEqual(pieces.map((p) => p.index), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(pieces.map((p) => [p.source, p.start, p.duration]), [[0, 0, 600], [0, 600, 600], [0, 1200, 300], [1, 0, 300]]);
+  assert.deepEqual(pieces.map((p) => p.index), [0, 1, 2, 3]);
 });
 check("probe output is read", () => {
   const p = parseProbe({

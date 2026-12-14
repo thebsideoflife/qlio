@@ -6,7 +6,7 @@
  * TwelveLabs), exactly as if it had been uploaded.
  *
  *   start  – probe the sources. Same format: concatenate with stream copy,
- *            right here. Different formats: fan out one "piece" per 5 min.
+ *            right here. Different formats: fan out one "piece" per ≤10 min.
  *   piece  – re-encode one piece to the shared target (H.264 + PCM in MKV).
  *            The piece that completes the set starts "finish".
  *   finish – concatenate the pieces (video copied, audio encoded once).
