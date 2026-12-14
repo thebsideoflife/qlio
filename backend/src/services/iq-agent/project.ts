@@ -129,6 +129,11 @@ export async function loadProjectContext(
         : undefined,
     sourceBucket: bucket,
     sourceKey: key,
+    ...(asset.showInfo && typeof asset.showInfo === "object" && Object.keys(asset.showInfo).length
+      ? { showInfo: asset.showInfo as Record<string, unknown> }
+      : {}),
+    ...(typeof asset.category === "string" ? { category: asset.category } : {}),
+    storyMapReady: asset.storyMapStatus === "ready",
   };
 
   const metadata = (project.metadata ?? {}) as Record<string, unknown>;

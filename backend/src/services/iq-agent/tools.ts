@@ -145,7 +145,14 @@ export const TOOL_SCHEMAS: (ToolSchema & { name: ToolName })[] = [
                 type: "string",
                 description: "Required for remove and update.",
               },
-              start: { type: "number", description: "Source-timeline seconds." },
+              units: {
+                type: "array",
+                items: { type: "string" },
+                description: "Story Map units for the whole segment, consecutive, e.g. [\"U4\",\"U5\"]. Code sets start and end at their sentence edges.",
+              },
+              from_sentence: { type: "string", description: "First sentence of the segment (e.g. S120). Code sets start." },
+              to_sentence: { type: "string", description: "Last sentence of the segment (e.g. S164). Code sets end." },
+              start: { type: "number", description: "Source-timeline seconds. Use units or sentences instead when the Story Map covers the moment." },
               end: { type: "number", description: "Source-timeline seconds." },
               title: {
                 type: "string",

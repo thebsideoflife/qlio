@@ -12,6 +12,8 @@ import {
   MAX_ITERATIONS,
   TURN_WINDOW,
 } from "./config";
+import { renderScriptBlock, renderStoryMapBlock } from "../story-map/agent";
+import type { StoryMap } from "../story-map/types";
 import { callClaude, type ClaudeMessage, type SystemBlock } from "./claude";
 import { fmt, renderLedger, renderSegmentTable } from "./ledger";
 import { getPrompt, renderTemplate } from "./prompts";
@@ -44,10 +46,18 @@ export function buildSystemBlocks(params: {
   facts: VideoFacts;
   brief?: Brief;
   overrides?: PromptOverrides;
+  storyMap?: StoryMap;
 }): SystemBlock[] {
   const { text: systemPrompt } = getPrompt("system", params.overrides);
   return [
     { type: "text", text: systemPrompt },
+    // The whole story, pinned: never compacted away, cached across steps
+    ...(params.storyMap
+      ? [
+          { type: "text" as const, text: renderStoryMapBlock(params.storyMap) },
+          { type: "text" as const, text: renderScriptBlock(params.storyMap) },
+        ]
+      : []),
     {
       type: "text",
       text: renderVideoFactsBlock(params.facts, params.brief),
@@ -62,6 +72,10 @@ function renderVideoFactsBlock(facts: VideoFacts, brief?: Brief): string {
     `Title: ${facts.title}`,
     `Duration: ${fmt(facts.duration)} (${facts.duration.toFixed(1)} seconds). All timestamps you give or receive are seconds on this timeline.`,
   ];
+  if (facts.category) lines.push(`Type: ${facts.category}`);
+  if (facts.showInfo) {
+    lines.push(`Show info from the producer (trust it over guesses): ${JSON.stringify(facts.showInfo)}`);
+  }
 
   if (facts.isChunked && facts.chunks.length > 1) {
     lines.push(
@@ -293,11 +307,14 @@ export async function compactHistory(params: {
   turns: StoredTurn[];
   summary?: string;
   overrides?: PromptOverrides;
+  /** Tokens pinned in the system prompt (the Story Map and script): they share the window. */
+  pinnedTokens?: number;
 }): Promise<CompactionResult> {
   const { turns, summary } = params;
 
   const overWindow = turns.length > TURN_WINDOW * 2;
-  const overTokens = estimateTokens(turns) > CONTEXT_SOFT_TOKEN_CAP;
+  const cap = Math.max(40_000, CONTEXT_SOFT_TOKEN_CAP - (params.pinnedTokens ?? 0));
+  const overTokens = estimateTokens(turns) > cap;
   if (!overWindow && !overTokens) {
     return { turns, summary, compacted: false };
   }

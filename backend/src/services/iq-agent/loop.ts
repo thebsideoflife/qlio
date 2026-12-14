@@ -31,7 +31,9 @@ import {
   describeBounds,
   describeTarget,
   renderLiveState,
+  estimateTokens,
 } from "./context";
+import { recordExamined } from "./examined";
 import { appendEvent, appendEvents } from "./events";
 import { executeTool, type ExecContext, type ExecControl } from "./executor";
 import { computeLedger, fmt } from "./ledger";
@@ -60,6 +62,9 @@ import {
   releaseRun,
   setFramingMirror,
 } from "./thread";
+import { loadStoryMap } from "../story-map/store";
+import { renderScriptBlock, renderStoryMapBlock } from "../story-map/agent";
+import type { StoryMap } from "../story-map/types";
 import { TOOL_SCHEMAS, toolLabel } from "./tools";
 import { TOOL_NAMES } from "./types";
 import type {
@@ -197,6 +202,20 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
       });
     }
 
+    // The Story Map: the whole script, read once and split into story units.
+    // With it pinned in the prompt the agent holds the whole story while it cuts.
+    let storyMap: StoryMap | undefined;
+    if (project.facts.storyMapReady && BUCKET_NAME) {
+      try {
+        storyMap = (await loadStoryMap(BUCKET_NAME, project.facts.assetId)) ?? undefined;
+      } catch (err) {
+        console.warn("[IQAgent] Could not load the Story Map:", err);
+      }
+    }
+    const pinnedTokens = storyMap
+      ? estimateTokens(renderStoryMapBlock(storyMap)) + estimateTokens(renderScriptBlock(storyMap))
+      : 0;
+
     // The project row is the source of truth for segments: it picks up any
     // manual edits the producer made between runs.
     const ctx: ExecContext = {
@@ -219,10 +238,15 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
       searchSeen: [],
       blindSpotRefusals: 0,
       promptOverrides: thread.promptOverrides,
+      storyMap,
       onProgress: async () => undefined,
       deadlineAt: Date.now() + params.getRemainingTimeMs(),
     };
     ctxRef = ctx;
+    if (storyMap) {
+      // The whole script is in front of the agent: every stretch has been read.
+      ctx.examined = recordExamined(ctx.examined, 0, project.facts.duration, project.facts.duration);
+    }
 
     let ledger: Ledger = computeLedger(ctx.segments, brief, project.facts.duration, {
       examined: ctx.examined,
@@ -376,6 +400,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
         turns,
         summary,
         overrides: ctx.promptOverrides,
+        pinnedTokens,
       });
       if (compaction.compacted) {
         turns = compaction.turns;
@@ -409,6 +434,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
             facts: project.facts,
             brief,
             overrides: ctx.promptOverrides,
+            storyMap,
           }),
           messages,
           tools: TOOL_SCHEMAS,

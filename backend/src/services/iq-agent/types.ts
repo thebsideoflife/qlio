@@ -502,4 +502,9 @@ export interface VideoFacts {
   transcriptS3Uri?: string;
   sourceBucket?: string;
   sourceKey?: string;
+  /** What the producer told us about the show (series, season, episode, year…). */
+  showInfo?: Record<string, unknown>;
+  category?: string;
+  /** A Story Map has been built for this title (storymaps/{assetId}.json). */
+  storyMapReady?: boolean;
 }

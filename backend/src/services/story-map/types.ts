@@ -1,0 +1,88 @@
+/**
+ * The Story Map: one read of the whole script, done once per source video and
+ * reused by every cut. It answers "what are the segments of this story?"
+ * before anyone decides which of them to keep.
+ */
+import type { EdgeQuality, Sentence } from "./sentences";
+
+/** Bump when the shape or the prompt changes enough to rebuild old maps. */
+export const STORY_MAP_VERSION = 1;
+
+export type UnitRole =
+  | "cold_open"
+  | "setup"
+  | "inciting"
+  | "rising"
+  | "turn"
+  | "climax"
+  | "resolution"
+  | "button"
+  | "aside"
+  | "recap"
+  | "tease"
+  | "credits";
+
+export const UNIT_ROLES: UnitRole[] = [
+  "cold_open", "setup", "inciting", "rising", "turn", "climax", "resolution", "button", "aside", "recap", "tease", "credits",
+];
+
+export type MomentKind = "hook" | "quote" | "reveal" | "laugh" | "cliffhanger" | "emotional";
+
+/** A story unit: the candidate segment. Code owns every time; the model picks sentence ids. */
+export interface StoryUnit {
+  id: string;
+  /** First and last sentence ids (inclusive). */
+  first: string;
+  last: string;
+  title: string;
+  summary: string;
+  who: string[];
+  where: string | null;
+  /** "A", "B", "C"… or null when it belongs to no storyline. */
+  storyline: string | null;
+  role: UnitRole;
+  /** 1–5: how well it plays to someone who has seen nothing else. */
+  standalone: number;
+  /** 1–5: how compelling it is. */
+  strength: number;
+  /** Best line to open on, inside the unit (sentence id) or null. */
+  hook: string | null;
+  /** Where the unit lands (sentence id) or null. */
+  payoff: string | null;
+  /** Reveals something a promo must not give away. */
+  spoiler: boolean;
+  /** Its meaning depends on what's on screen (little or no dialogue carries it). */
+  needsVisual: boolean;
+  notes: string | null;
+  /** Speech with a little air before and after: where a cut of this unit goes. */
+  start: number;
+  end: number;
+  /** The unit's share of the timeline, including the silence around it (units tile the source). */
+  outerStart: number;
+  outerEnd: number;
+  edgeIn: EdgeQuality;
+  edgeOut: EdgeQuality;
+  /** Code moved the model's boundaries to make the units cover the script in order. */
+  repaired?: boolean;
+}
+
+export interface StoryMap {
+  version: number;
+  assetId: string;
+  createdAt: string;
+  model: string;
+  duration: number;
+  logline: string;
+  kind: string;
+  tone: string;
+  characters: Array<{ name: string; description: string; firstSentence: string | null }>;
+  storylines: Array<{ id: string; summary: string }>;
+  ending: { summary: string; sentence: string | null } | null;
+  moments: Array<{ sentence: string; kind: MomentKind; why: string; time: number }>;
+  units: StoryUnit[];
+  sentences: Sentence[];
+  /** Share of the source covered by speech (0–1). Low: the story is mostly visual. */
+  dialogueCoverage: number;
+  /** Problems code found and fixed in the model's answer, for the record. */
+  repairs: string[];
+}

@@ -6,6 +6,8 @@
  * (12-factor #11).
  */
 
+import { hasSpanRequest, resolveSpan, type SpanRequest } from "../story-map/agent";
+import type { StoryMap } from "../story-map/types";
 import type { TwelveLabs } from "twelvelabs-js";
 import {
   FRAME_EXAMINE_PAD_SEC,
@@ -78,6 +80,8 @@ export interface ExecContext {
   searchSeen: number[];
   blindSpotRefusals: number;
   promptOverrides?: PromptOverrides;
+  /** The title's Story Map, when one has been built: units and the numbered script. */
+  storyMap?: StoryMap;
   onProgress: (note: string) => Promise<void>;
   /**
    * Epoch-ms ceiling for this iteration's work. Tools that call slow vendors
@@ -407,7 +411,47 @@ function execEdit(
     min: ctx.brief?.minSegmentDuration ?? null,
     max: ctx.brief?.maxSegmentDuration ?? null,
   };
-  const outcome = applyEdits(ctx.segments, rawOps, ctx.facts.duration, bounds);
+
+  // Units and sentence ranges become exact times here, at sentence edges.
+  const spanErrors: string[] = [];
+  const cleanEdges: number[] = [];
+  const ops: EditOp[] = [];
+  for (const op of rawOps) {
+    const req = op as EditOp & SpanRequest;
+    if (!hasSpanRequest(req)) {
+      ops.push(op);
+      continue;
+    }
+    if (!ctx.storyMap) {
+      spanErrors.push(`${op.op} ${op.segmentId ?? ""}: this title has no Story Map yet, so units and sentence ids can't be used. Give start and end in seconds.`);
+      continue;
+    }
+    const span = resolveSpan(ctx.storyMap, req);
+    if ("error" in span) {
+      spanErrors.push(`${op.op} ${op.segmentId ?? ""}: ${span.error}`);
+      continue;
+    }
+    if (span.cleanStart) cleanEdges.push(span.start);
+    if (span.cleanEnd) cleanEdges.push(span.end);
+    ops.push({ ...op, start: span.start, end: span.end });
+  }
+  if (ops.length === 0) {
+    return {
+      result: toolError(
+        "bad_story_ids",
+        `No operation could be placed:\n${spanErrors.map((e) => `- ${e}`).join("\n")}`,
+        "Use unit ids (U1…) and sentence ids (S1…) exactly as the Story Map lists them, or give start and end in seconds.",
+      ),
+    };
+  }
+  // A cut at a finished sentence with silence after it is a clean edge: it
+  // counts as checked, so frame calls go to the edges that need a look.
+  for (const t of cleanEdges) {
+    ctx.examinedVisual = recordExamined(ctx.examinedVisual, t - 0.05, t + 0.05, ctx.facts.duration);
+  }
+
+  const outcome = applyEdits(ctx.segments, ops, ctx.facts.duration, bounds);
+  for (const e of spanErrors) outcome.rejected.push({ op: "edit", reason: e });
   ctx.segments = outcome.segments;
 
   const ledger = ledgerFor(ctx);

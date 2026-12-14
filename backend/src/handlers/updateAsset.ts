@@ -17,6 +17,8 @@ import {
   type PosterResult,
 } from "../services/posterArt";
 import { fetchTranscriptFromS3 } from "../utils/transcript";
+import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
+import { loadStoryMap } from "../services/story-map/store";
 import { checkAuth } from "../utils/auth";
 import { normalizeShowInfo } from "../services/show-info";
 
@@ -187,6 +189,42 @@ async function resolveParent(
   return { error: "Those titles are nested too deeply", status: 400 };
 }
 
+/**
+ * GET  /assets/{assetId}/story-map → { status, error?, map? }
+ * POST /assets/{assetId}/story-map → rebuild it (runs in the background)
+ */
+async function handleStoryMap(assetId: string, method: string) {
+  const res = await docClient.send(
+    new GetCommand({
+      TableName: TABLE_NAME,
+      Key: { assetId },
+      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl",
+    }),
+  );
+  const asset = res.Item;
+  if (!asset) return reply(404, { error: "Title not found" });
+  if (method === "POST") {
+    if (!process.env.STORY_MAP_FUNCTION_NAME) return reply(503, { error: "Story maps are not set up here" });
+    if (!asset.transcriptionUrl) return reply(409, { error: "This title has no transcript yet" });
+    await new LambdaClient({}).send(
+      new InvokeCommand({
+        FunctionName: process.env.STORY_MAP_FUNCTION_NAME,
+        InvocationType: "Event",
+        Payload: Buffer.from(JSON.stringify({ assetId, force: true })),
+      }),
+    );
+    return reply(202, { status: "building" });
+  }
+  const status = (asset.storyMapStatus as string | undefined) ?? "none";
+  const map = status === "ready" && process.env.BUCKET_NAME ? await loadStoryMap(process.env.BUCKET_NAME, assetId) : null;
+  return reply(200, {
+    status,
+    ...(asset.storyMapError ? { error: asset.storyMapError } : {}),
+    updatedAt: asset.storyMapUpdatedAt ?? null,
+    map,
+  });
+}
+
 export const handler: APIGatewayProxyHandler = async (event) => {
   // 1. Auth Check
   const authResult = await checkAuth(event);
@@ -211,6 +249,9 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         "",
     ).toUpperCase();
     const path = String((event as { rawPath?: string }).rawPath ?? event.path ?? "");
+    if (path.endsWith("/story-map")) {
+      return await handleStoryMap(assetId, method);
+    }
     if (path.endsWith("/poster") || path.endsWith("/poster-search")) {
       try {
         return await handlePoster(assetId, method, path, event.queryStringParameters ?? null, event.body);
