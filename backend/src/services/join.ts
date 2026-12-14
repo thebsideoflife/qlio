@@ -7,7 +7,7 @@
  *  - copy: every source has the same video and audio format, so the files are
  *    concatenated without re-encoding (fast, lossless).
  *  - normalize: formats differ, so each source is re-encoded to one target in
- *    parallel pieces of at most PIECE_SECONDS (keeps each Lambda well under
+ *    parallel 5-minute pieces (PIECE_SECONDS) (keeps each Lambda well under
  *    15 minutes), then the pieces are concatenated. Pieces carry PCM audio and
  *    the final pass encodes AAC once, so there are no clicks at the joins.
  */
@@ -15,7 +15,8 @@
 export const MAX_JOIN_SOURCES = 12;
 /** Keep the joined file inside a 10 GB Lambda /tmp with room to spare. */
 export const MAX_JOIN_BYTES = 9 * 1024 ** 3;
-export const PIECE_SECONDS = 600;
+/** ~5 min of 1080p at veryfast encodes in ~6–7 min on a 3 GB Lambda: half the 15-min cap. */
+export const PIECE_SECONDS = 300;
 /** A JOINING title that has not moved for this long is reported as failed. */
 export const JOIN_STALE_MS = 90 * 60 * 1000;
 
