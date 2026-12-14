@@ -7,6 +7,8 @@ import type { Asset } from "@/store/assetsSlice";
 import type { RootState, AppDispatch } from "@/store/store";
 import { createProject, deleteAsset, deleteProject, setPosterArt, updateAsset, updateProject } from "@/services/api";
 import { PosterPicker } from "@/components/home/PosterPicker";
+import { JoinDialog } from "@/components/home/JoinDialog";
+import { groupTitles } from "@/lib/titleGroups";
 import type { ProjectSummary } from "@/services/api";
 import { getRecentAssets, touchRecentAsset } from "@/components/dashboard/recentAssets";
 import { ASSET_CATEGORIES, CATEGORY_LABELS, type AssetCategory } from "@/lib/assetCategory";
@@ -48,7 +50,7 @@ function openUpload(category?: AssetCategory) {
 
 type Tile =
   | { kind: "vertical"; asset: Asset; project: ProjectSummary; rank: number }
-  | { kind: "group"; asset: Asset; projects: ProjectSummary[]; rank: number }
+  | { kind: "group"; asset: Asset; members: Asset[]; projects: ProjectSummary[]; rank: number }
   | { kind: "title"; asset: Asset; rank: number };
 
 export default function Dashboard() {
@@ -63,6 +65,7 @@ export default function Dashboard() {
   const [deletingVertical, setDeletingVertical] = useState<{ asset: Asset; project: ProjectSummary } | null>(null);
   const [deletingTitle, setDeletingTitle] = useState<Asset | null>(null);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [joinFor, setJoinFor] = useState<string | null>(null);
   const [posterFor, setPosterFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -138,8 +141,24 @@ export default function Dashboard() {
       },
       onDeleteTitle: (asset) => setDeletingTitle(asset),
       onChoosePoster: (asset) => setPosterFor(asset.id),
+      onJoin: (asset) => setJoinFor(asset.id),
+      onUnjoin: async (asset) => {
+        const previous = asset.parentTitleId ?? null;
+        dispatch(updateAssetInStore({ id: asset.id, updates: { parentTitleId: null } }));
+        try {
+          await updateAsset(asset.id, { parentTitleId: null });
+        } catch (err) {
+          console.error("Failed to remove from group:", err);
+          dispatch(updateAssetInStore({ id: asset.id, updates: { parentTitleId: previous } }));
+          setActionError("Couldn't take that title out. Try again.");
+        }
+      },
+      parentName: (asset) => {
+        const parent = asset.parentTitleId ? assets.find((a) => a.id === asset.parentTitleId) : undefined;
+        return parent ? parent.series || parent.title : null;
+      },
     }),
-    [dispatch, openVertical],
+    [dispatch, openVertical, assets],
   );
 
   // Build the rows: per type, titles waiting for a first vertical lead (they
@@ -150,29 +169,44 @@ export default function Dashboard() {
       !query || texts.some((t) => t && t.toLowerCase().includes(query));
     const byRow = new Map<RowKey, Tile[]>();
     const titlesPerRow = new Map<RowKey, number>();
-    for (const asset of assets) {
-      const key: RowKey = asset.category ?? "unsorted";
+    const newestFirst = (list: ProjectSummary[]) =>
+      [...list].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    for (const { root, members } of groupTitles(assets)) {
+      // Joined titles ride in their top title's row and tile
+      const key: RowKey = root.category ?? "unsorted";
       titlesPerRow.set(key, (titlesPerRow.get(key) ?? 0) + 1);
       const list = byRow.get(key) ?? [];
-      const assetRank = recent[asset.id] || new Date(asset.createdAt).getTime();
+      byRow.set(key, list);
+      const rankOf = (a: Asset) => recent[a.id] || new Date(a.createdAt).getTime();
+
+      if (members.length > 1) {
+        const anyTitleMatches = members.some((m) => matches(m.title, m.series));
+        const projects = newestFirst(
+          members.flatMap((m) => {
+            const verticals = library.projects[m.id] ?? [];
+            return matches(m.title, m.series) ? verticals : verticals.filter((p) => matches(p.title));
+          }),
+        );
+        if (anyTitleMatches || projects.length > 0) {
+          list.push({ kind: "group", asset: root, members, projects, rank: Math.max(...members.map(rankOf)) });
+        }
+        continue;
+      }
+
+      const asset = root;
+      const assetRank = rankOf(asset);
       const verticals = library.projects[asset.id];
       if (verticals && verticals.length > 0) {
         // One poster per title; several verticals nest under it
-        const shown = matches(asset.title, asset.series)
-          ? verticals
-          : verticals.filter((p) => matches(p.title));
-        const newest = [...shown].sort(
-          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        );
+        const newest = newestFirst(matches(asset.title, asset.series) ? verticals : verticals.filter((p) => matches(p.title)));
         if (newest.length === 1) {
           list.push({ kind: "vertical", asset, project: newest[0], rank: assetRank });
         } else if (newest.length > 1) {
-          list.push({ kind: "group", asset, projects: newest, rank: assetRank });
+          list.push({ kind: "group", asset, members, projects: newest, rank: assetRank });
         }
       } else if (!isAssetReady(asset) || library.loaded(asset.id)) {
         if (matches(asset.title, asset.series)) list.push({ kind: "title", asset, rank: Number.MAX_SAFE_INTEGER - assetRank });
       }
-      byRow.set(key, list);
     }
     for (const list of byRow.values()) {
       list.sort((a, b) => (a.kind === b.kind ? b.rank - a.rank : a.kind === "title" ? -1 : 1));
@@ -326,6 +360,7 @@ export default function Dashboard() {
                   key={tile.asset.id}
                   asset={tile.asset}
                   projects={tile.projects}
+                  titleCount={tile.members.length}
                   onOpen={() => setOpenGroup(tile.asset.id)}
                   titleActions={titleActions}
                 />
@@ -356,56 +391,98 @@ export default function Dashboard() {
       )}
 
       {(() => {
-        const asset = openGroup ? assets.find((a) => a.id === openGroup) : undefined;
-        const verticals = asset
-          ? [...(library.projects[asset.id] ?? [])].sort(
-              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-            )
-          : [];
+        const group = openGroup ? groupTitles(assets).find((g) => g.root.id === openGroup) : undefined;
+        const asset = group?.root;
+        const members = group?.members ?? [];
+        const verticalsOf = (a: Asset) =>
+          [...(library.projects[a.id] ?? [])].sort(
+            (x, y) => new Date(y.createdAt).getTime() - new Date(x.createdAt).getTime(),
+          );
+        const total = members.reduce((n, m) => n + (library.projects[m.id]?.length ?? 0), 0);
+        const newVerticalButton = (m: Asset, size: "sm" | "default") => (
+          <Button
+            size={size}
+            variant={size === "sm" ? "outline" : "default"}
+            className="rounded-full"
+            disabled={creatingFor === m.id || !isAssetReady(m)}
+            onClick={() => titleActions.onNewVertical(m)}
+          >
+            {creatingFor === m.id ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Plus className="h-4 w-4 mr-1.5" />}
+            New vertical
+          </Button>
+        );
+        const grid = (m: Asset) => {
+          const verticals = verticalsOf(m);
+          return verticals.length === 0 ? (
+            <p className="py-2 text-sm text-muted-foreground">
+              {isAssetReady(m) ? "No verticals yet." : "Still processing."}
+            </p>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3 py-1 [&>div]:w-full">
+              {verticals.map((p) => (
+                <VerticalPoster
+                  key={p.projectId}
+                  project={p}
+                  asset={m}
+                  onOpen={() => openVertical(m, p.projectId)}
+                  onRename={() => setRenaming({ asset: m, project: p, title: p.title })}
+                  onDelete={() => setDeletingVertical({ asset: m, project: p })}
+                  titleActions={titleActions}
+                />
+              ))}
+            </div>
+          );
+        };
         return (
           <Dialog open={!!asset} onOpenChange={(o) => !o && setOpenGroup(null)}>
             <DialogContent className="sm:max-w-[760px] max-h-[85vh] flex flex-col">
               <DialogHeader>
                 <DialogTitle className="pr-8">{asset?.series || asset?.title}</DialogTitle>
                 <p className="text-sm text-muted-foreground">
-                  {asset?.series ? `${asset.title} · ` : ""}
-                  {verticals.length} {verticals.length === 1 ? "vertical" : "verticals"}
+                  {members.length > 1
+                    ? `${members.length} titles, ${total} ${total === 1 ? "vertical" : "verticals"}`
+                    : `${asset?.series ? `${asset.title}: ` : ""}${total} ${total === 1 ? "vertical" : "verticals"}`}
                 </p>
               </DialogHeader>
               <div className="-mx-1 px-1 overflow-y-auto">
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3 py-1 [&>div]:w-full">
-                  {asset &&
-                    verticals.map((p) => (
-                      <VerticalPoster
-                        key={p.projectId}
-                        project={p}
-                        asset={asset}
-                        onOpen={() => openVertical(asset, p.projectId)}
-                        onRename={() => setRenaming({ asset, project: p, title: p.title })}
-                        onDelete={() => setDeletingVertical({ asset, project: p })}
-                        titleActions={titleActions}
-                      />
-                    ))}
-                </div>
+                {members.length > 1
+                  ? members.map((m) => (
+                      <section key={m.id} className="py-3 first:pt-1 border-b border-border last:border-b-0">
+                        <div className="mb-2 flex items-center gap-3">
+                          <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{m.title}</h3>
+                          {m.id !== asset?.id && (
+                            <Button variant="ghost" size="sm" onClick={() => titleActions.onUnjoin(m)}>
+                              Remove from group
+                            </Button>
+                          )}
+                          {newVerticalButton(m, "sm")}
+                        </div>
+                        {grid(m)}
+                      </section>
+                    ))
+                  : asset && grid(asset)}
               </div>
-              <DialogFooter>
-                <Button
-                  className="rounded-full"
-                  disabled={!asset || creatingFor === asset?.id}
-                  onClick={() => asset && titleActions.onNewVertical(asset)}
-                >
-                  {creatingFor === asset?.id ? (
-                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4 mr-1.5" />
-                  )}
-                  New vertical
-                </Button>
-              </DialogFooter>
+              {members.length <= 1 && asset && <DialogFooter>{newVerticalButton(asset, "default")}</DialogFooter>}
             </DialogContent>
           </Dialog>
         );
       })()}
+
+      <JoinDialog
+        title={joinFor ? assets.find((a) => a.id === joinFor) ?? null : null}
+        assets={assets}
+        onClose={() => setJoinFor(null)}
+        onJoin={async (child, parent) => {
+          const previous = child.parentTitleId ?? null;
+          dispatch(updateAssetInStore({ id: child.id, updates: { parentTitleId: parent.id } }));
+          try {
+            await updateAsset(child.id, { parentTitleId: parent.id });
+          } catch (err) {
+            dispatch(updateAssetInStore({ id: child.id, updates: { parentTitleId: previous } }));
+            throw err;
+          }
+        }}
+      />
 
       <PosterPicker
         asset={posterFor ? assets.find((a) => a.id === posterFor) ?? null : null}

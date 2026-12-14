@@ -29,7 +29,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         ExpressionAttributeValues: { ":uid": userId },
         // Only fetch the fields we need
         ProjectionExpression:
-          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo, posterUrl, posterChecked, posterLookup, posterRemoved",
+          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo, posterUrl, posterChecked, posterLookup, posterRemoved, parentTitleId",
         ExpressionAttributeNames: {
           "#s": "status",
           "#f": "format",
@@ -56,6 +56,8 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         (item.showInfo && (item.showInfo.season || item.showInfo.episode) ? "tv" : null),
       ...(item.showInfo?.series ? { series: item.showInfo.series } : {}),
       posterUrl: typeof item.posterUrl === "string" ? item.posterUrl : null,
+      // Joined under another title (shown in that title's group)
+      parentTitleId: typeof item.parentTitleId === "string" ? item.parentTitleId : null,
       // Done when removed by hand, or the current lookup has run
       posterChecked:
         item.posterRemoved === true ||

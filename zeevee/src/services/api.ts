@@ -82,6 +82,7 @@ export interface SlimAssetStatus {
   posterUrl?: string | null;
   /** An automatic poster lookup has run (found or not). */
   posterChecked?: boolean;
+  parentTitleId?: string | null;
 }
 
 export const listAssetStatuses = async (): Promise<SlimAssetStatus[]> => {
@@ -167,6 +168,8 @@ export const updateAsset = async (
     title?: string;
     showInfo?: ShowInfo;
     category?: import("@/lib/assetCategory").AssetCategory | null;
+    /** Join under another title; null takes it back out. */
+    parentTitleId?: string | null;
   },
 ) => {
   const response = await axios.patch(`${API_URL}/assets/${assetId}`, update, {
