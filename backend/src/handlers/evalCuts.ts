@@ -105,12 +105,18 @@ async function deliveredFromEvents(projectId: string): Promise<Omit<DeliveredSna
       }),
     );
     for (const item of res.Items ?? []) {
-      const body = (item.body ?? item) as Record<string, unknown>;
+      // Events are stored as a JSON string in `data`
+      let body: Record<string, unknown>;
+      try {
+        body = typeof item.data === "string" ? (JSON.parse(item.data) as Record<string, unknown>) : (item as Record<string, unknown>);
+      } catch {
+        continue;
+      }
       if (body.type === "run.started" && typeof body.promptVersion === "string") promptVersion = body.promptVersion;
       if (body.type === "state.updated" && Array.isArray(body.segments)) lastState = body.segments as Seg[];
       if (body.type === "run.completed" && lastState) {
         delivered = lastState;
-        finishedAt = String(item.createdAt ?? item.ts ?? "");
+        finishedAt = String(item.createdAt ?? body.ts ?? "");
       }
     }
     start = res.LastEvaluatedKey as Record<string, unknown> | undefined;
