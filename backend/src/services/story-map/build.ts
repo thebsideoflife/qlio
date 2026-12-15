@@ -222,9 +222,7 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
     })
     .filter((m): m is NonNullable<typeof m> => m !== null)
     .sort((x, y) => x.time - y.time);
-  // Every death is kept; other highlights are capped so the list stays useful
-  let highlightsKept = 0;
-  const keptMoments = moments.filter((m) => m.kind === "death" || ++highlightsKept <= MAX_HIGHLIGHTS);
+  const keptMoments = capHighlights(moments, src.duration);
 
   const ending = raw.ending && typeof raw.ending === "object" ? (raw.ending as Record<string, unknown>) : null;
 
@@ -254,6 +252,33 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
     dialogueCoverage: dialogueCoverageOf(sentences, src.duration),
     repairs,
   };
+}
+
+/**
+ * Every death is kept. Other highlights are capped at MAX_HIGHLIGHTS, spread
+ * over the whole runtime: the source is cut into equal slices and highlights
+ * are taken round-robin, one per slice per round, so a long film keeps its
+ * later moments instead of only its first act. Output is in time order.
+ */
+export function capHighlights<M extends { kind: string; time: number }>(moments: M[], duration: number, max = MAX_HIGHLIGHTS): M[] {
+  const others = moments.filter((m) => m.kind !== "death");
+  if (others.length <= max) return moments;
+  const slices = Math.min(max, others.length);
+  const span = Math.max(duration, others[others.length - 1].time + 1e-6);
+  const buckets: M[][] = Array.from({ length: slices }, () => []);
+  for (const m of others) buckets[Math.min(slices - 1, Math.floor((m.time / span) * slices))].push(m);
+  const keep = new Set<M>();
+  for (let round = 0; keep.size < max; round++) {
+    let added = false;
+    for (const b of buckets) {
+      if (round < b.length && keep.size < max) {
+        keep.add(b[round]);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+  return moments.filter((m) => m.kind === "death" || keep.has(m));
 }
 
 /**

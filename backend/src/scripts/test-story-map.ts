@@ -1,7 +1,7 @@
 /** Story Map: sentences from words, clean edges, and holding the model's map to the script. */
 import assert from "node:assert/strict";
 import { buildSentences, edgeQualityAfter, sentenceSpanTimes, type Word } from "../services/story-map/sentences";
-import { normalizeStoryMap, renderScript, storylineId } from "../services/story-map/build";
+import { capHighlights, normalizeStoryMap, renderScript, storylineId } from "../services/story-map/build";
 import { applyStoryMapEdit } from "../services/story-map/edit";
 import { renderScriptBlock, renderStoryMapBlock, resolveSpan, snapToCut } from "../services/story-map/agent";
 
@@ -212,5 +212,17 @@ check("every death is kept even past the highlight cap", () => {
   const map = normalizeStoryMap({ units: [unit("S1", "S8", "All")], moments: [...many, { sentence: "S8", kind: "death", why: "he dies" }] }, src, sentences, "m");
   assert.equal(map.moments.filter((m) => m.kind === "death").length, 1);
   assert.equal(map.moments.filter((m) => m.kind !== "death").length, 24);
+});
+check("capped highlights are spread over the whole runtime, not just the start", () => {
+  const early = Array.from({ length: 40 }, (_, i) => ({ kind: "quote", time: i * 10 })); // all in the first 400s
+  const late = [3000, 5000, 6900].map((time) => ({ kind: "quote", time }));
+  const death = { kind: "death", time: 100 };
+  const kept = capHighlights([...early.slice(0, 10), death, ...early.slice(10), ...late], 7000, 24);
+  assert.equal(kept.filter((m) => m.kind !== "death").length, 24);
+  assert.ok(kept.includes(death), "deaths stay");
+  for (const m of late) assert.ok(kept.includes(m), `late highlight at ${m.time}s survives`);
+  assert.deepEqual(kept.map((m) => m.time), [...kept.map((m) => m.time)].sort((a, b) => a - b), "time order kept");
+  const few = [{ kind: "quote", time: 1 }];
+  assert.equal(capHighlights(few, 100, 24), few, "under the cap: untouched");
 });
 console.log(`story-map: ${checks} checks passed`);
