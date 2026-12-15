@@ -25,6 +25,8 @@ resource "aws_lambda_function" "sweep_indexing" {
       BUCKET_NAME          = aws_s3_bucket.media.id
       SECRET_ARN           = aws_secretsmanager_secret.twelve_labs_key.arn
       TWELVE_LABS_INDEX_ID = var.twelve_labs_index_id
+      # Chunks whose indexing never started are started again
+      START_INDEXING_FUNCTION_NAME = "${var.project_name}-start-indexing"
     }
   }
 }

@@ -327,68 +327,61 @@ export async function handleChunkCompletion(
   const asset = assetRes.Item;
   const chunks: ChunkInfo[] = asset.chunks || [];
 
-  // Update the chunk with the videoId
-  const chunkToUpdate = chunks.find((c) => c.chunkIndex === chunkIndex);
-  if (chunkToUpdate) {
-    chunkToUpdate.videoId = videoId;
+  // Record this chunk's video only (concurrent completions must not erase
+  // each other), then decide from the list as it now stands.
+  const position = chunks.findIndex((c) => c.chunkIndex === chunkIndex);
+  let current: ChunkInfo[] = chunks;
+  if (position >= 0) {
+    const updated = await docClient.send(
+      new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { assetId },
+        UpdateExpression: `SET chunks[${position}].videoId = :vid, updatedAt = :ua`,
+        ExpressionAttributeValues: { ":vid": videoId, ":ua": new Date().toISOString() },
+        ReturnValues: "ALL_NEW",
+      }),
+    );
+    current = (updated.Attributes?.chunks as ChunkInfo[] | undefined) ?? chunks;
   } else {
     console.error(`Chunk ${chunkIndex} not found in asset chunks`);
   }
 
-  // Check if all chunks are now complete
-  const pendingChunks = chunks.filter((c) => !c.videoId).length;
-  const allChunksComplete = pendingChunks === 0;
+  const pendingChunks = current.filter((c) => !c.videoId).length;
+  console.log(`Chunk status: ${current.length - pendingChunks}/${current.length} complete`);
 
-  console.log(
-    `Chunk status: ${chunks.length - pendingChunks}/${chunks.length} complete`,
-  );
-
-  if (allChunksComplete) {
-    // All chunks are indexed - finalize the asset
+  if (pendingChunks === 0) {
     console.log(`All chunks complete for asset ${assetId}, finalizing...`);
-
-    let totalDuration = 0;
-
-    totalDuration = chunks.reduce((max, c) => Math.max(max, c.endOffset), 0);
-
-    // Whisper writes transcriptionUrl separately — do not clobber it here.
-    await docClient.send(
-      new UpdateCommand({
-        TableName: TABLE_NAME,
-        Key: { assetId },
-        UpdateExpression:
-          "SET #s = :status, chunks = :chunks, #dur = :dur, pendingChunks = :pending, updatedAt = :ua",
-        ExpressionAttributeNames: {
-          "#s": "status",
-          "#dur": "duration",
-        },
-        ExpressionAttributeValues: {
-          ":status": "READY",
-          ":chunks": chunks,
-          ":dur": totalDuration,
-          ":pending": 0,
-          ":ua": new Date().toISOString(),
-        },
-      }),
-    );
-
-    console.log(`Asset ${assetId} is now READY`);
+    const totalDuration = current.reduce((max, c) => Math.max(max, c.endOffset), 0);
+    // Whisper writes transcriptionUrl separately: do not clobber it here.
+    try {
+      await docClient.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { assetId },
+          UpdateExpression: "SET #s = :status, #dur = :dur, pendingChunks = :pending, updatedAt = :ua",
+          ConditionExpression: "#s <> :status",
+          ExpressionAttributeNames: { "#s": "status", "#dur": "duration" },
+          ExpressionAttributeValues: {
+            ":status": "READY",
+            ":dur": totalDuration,
+            ":pending": 0,
+            ":ua": new Date().toISOString(),
+          },
+        }),
+      );
+      console.log(`Asset ${assetId} is now READY`);
+    } catch (err) {
+      if ((err as { name?: string }).name !== "ConditionalCheckFailedException") throw err;
+    }
   } else {
-    // Still waiting for more chunks
     await docClient.send(
       new UpdateCommand({
         TableName: TABLE_NAME,
         Key: { assetId },
-        UpdateExpression:
-          "SET chunks = :chunks, pendingChunks = :pending, updatedAt = :ua",
-        ExpressionAttributeValues: {
-          ":chunks": chunks,
-          ":pending": pendingChunks,
-          ":ua": new Date().toISOString(),
-        },
+        UpdateExpression: "SET pendingChunks = :pending",
+        ExpressionAttributeValues: { ":pending": pendingChunks },
       }),
     );
-
     console.log(`Asset ${assetId} waiting for ${pendingChunks} more chunk(s)`);
   }
 

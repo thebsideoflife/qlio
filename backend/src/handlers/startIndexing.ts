@@ -261,15 +261,16 @@ async function handleChunkIndexing(
     console.log(`Saved chunk task ${taskId} to chunk_tasks table`);
   }
 
-  // Update DynamoDB with the new chunk info
+  // Record the task on this chunk only. All chunks start at once; writing the
+  // whole list let the last one erase the others' task ids.
+  const position = chunks.indexOf(chunkEntry);
   await docClient.send(
     new UpdateCommand({
       TableName: TABLE_NAME,
       Key: { assetId },
-      UpdateExpression:
-        "SET chunks = :chunks, twelveLabsIndexId = :iid, updatedAt = :updatedAt",
+      UpdateExpression: `SET chunks[${position}].taskId = :tid, twelveLabsIndexId = :iid, updatedAt = :updatedAt`,
       ExpressionAttributeValues: {
-        ":chunks": chunks,
+        ":tid": taskId,
         ":iid": TWELVE_LABS_INDEX_ID,
         ":updatedAt": new Date().toISOString(),
       },
