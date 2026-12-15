@@ -274,7 +274,7 @@ export function StoryView({
     (L.moments ? ROW.moments + GAP : 0) +
     (L.characters ? lanes.length * ROW.lane + GAP + (allLanes.length > TOP_CHARACTERS ? 22 : 0) : 0) +
     ROW.axis;
-  const pulseH = pulseOn ? Math.max(90, Math.min(260, size.height - fixed - GAP - 16)) : 0;
+  const pulseH = pulseOn ? Math.max(90, Math.min(200, size.height - fixed - GAP - 16)) : 0;
 
   let y = 12;
   const yActs = y;
@@ -318,6 +318,17 @@ export function StoryView({
   };
 
   const hoverUnit = hover ? unitAt(map, hover.t) : undefined;
+  // Highlights and deaths share a row: nudge markers apart so none overlap (clicks still seek to the real time)
+  const markerX = new Map<(typeof moments)[number], number>();
+  {
+    let prev = -Infinity;
+    for (const m of moments) {
+      const px = Math.max(x(m.time), prev + 24);
+      markerX.set(m, px);
+      prev = px;
+    }
+  }
+  const mx = (m: (typeof moments)[number]) => markerX.get(m) ?? x(m.time);
   const rowLabel = (yy: number, text: string) => (
     <text x={0} y={yy} className="fill-muted-foreground text-[13px]">
       {text}
@@ -475,8 +486,8 @@ export function StoryView({
                   const on = i === currentHighlight;
                   return (
                     <g key={`h${i}`} onClick={() => onSeek(m.time)} className="cursor-pointer">
-                      <circle cx={x(m.time)} cy={yMoments + 15} r={on ? 12 : 10.5} fill="#141413" stroke={on ? "#FF6A33" : "#ECBC6C"} strokeWidth={on ? 2.5 : 1.5} />
-                      <text x={x(m.time)} y={yMoments + 19.5} textAnchor="middle" className="pointer-events-none fill-stone-100 text-[11.5px] font-semibold">
+                      <circle cx={mx(m)} cy={yMoments + 15} r={on ? 12 : 10.5} fill="#141413" stroke={on ? "#FF6A33" : "#ECBC6C"} strokeWidth={on ? 2.5 : 1.5} />
+                      <text x={mx(m)} y={yMoments + 19.5} textAnchor="middle" className="pointer-events-none fill-stone-100 text-[11.5px] font-semibold">
                         {i + 1}
                       </text>
                       <title>{`${clock(m.time)} ${m.why}`}</title>
@@ -485,7 +496,7 @@ export function StoryView({
                 })}
                 {deaths.map((d, i) => (
                   <g key={`d${i}`} onClick={() => onSeek(d.time)} className="cursor-pointer">
-                    <path d={`M${x(d.time)},${yMoments + 5} l10,10 l-10,10 l-10,-10 Z`} fill="#E5484D" stroke="#141413" strokeWidth={1.5} />
+                    <path d={`M${mx(d)},${yMoments + 5} l10,10 l-10,10 l-10,-10 Z`} fill="#E5484D" stroke="#141413" strokeWidth={1.5} />
                     <title>{`Death at ${clock(d.time)}: ${d.why}`}</title>
                   </g>
                 ))}
