@@ -803,7 +803,6 @@ export default function Editor() {
         >
           {storyOpen && (
             <div
-              className="absolute inset-0 z-30"
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
             >
@@ -819,6 +818,7 @@ export default function Editor() {
                   handleWordClick(start);
                 }}
                 onCutAbout={(text) => {
+                  setStoryOpen(false);
                   setSidebarOpen(true);
                   setActiveTab("ai");
                   // The IQ panel's form owns its instructions; hand them over
