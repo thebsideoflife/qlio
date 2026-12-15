@@ -134,6 +134,7 @@ export async function loadProjectContext(
       : {}),
     ...(typeof asset.category === "string" ? { category: asset.category } : {}),
     storyMapReady: asset.storyMapStatus === "ready",
+    shotsReady: asset.shotsStatus === "ready",
   };
 
   const metadata = (project.metadata ?? {}) as Record<string, unknown>;

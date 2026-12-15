@@ -47,6 +47,7 @@ export function buildSystemBlocks(params: {
   brief?: Brief;
   overrides?: PromptOverrides;
   storyMap?: StoryMap;
+  shotCuts?: number[];
 }): SystemBlock[] {
   const { text: systemPrompt } = getPrompt("system", params.overrides);
   return [
@@ -54,8 +55,8 @@ export function buildSystemBlocks(params: {
     // The whole story, pinned: never compacted away, cached across steps
     ...(params.storyMap
       ? [
-          { type: "text" as const, text: renderStoryMapBlock(params.storyMap) },
-          { type: "text" as const, text: renderScriptBlock(params.storyMap) },
+          { type: "text" as const, text: renderStoryMapBlock(params.storyMap, params.shotCuts) },
+          { type: "text" as const, text: renderScriptBlock(params.storyMap, params.shotCuts) },
         ]
       : []),
     {
@@ -73,6 +74,9 @@ function renderVideoFactsBlock(facts: VideoFacts, brief?: Brief): string {
     `Duration: ${fmt(facts.duration)} (${facts.duration.toFixed(1)} seconds). All timestamps you give or receive are seconds on this timeline.`,
   ];
   if (facts.category) lines.push(`Type: ${facts.category}`);
+  if (facts.shotsReady) {
+    lines.push("Camera cuts in this video were detected: a start or end you type within half a second of a cut snaps onto it and needs no visual check.");
+  }
   if (facts.showInfo) {
     lines.push(`Show info from the producer (trust it over guesses): ${JSON.stringify(facts.showInfo)}`);
   }

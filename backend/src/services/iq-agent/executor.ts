@@ -6,7 +6,7 @@
  * (12-factor #11).
  */
 
-import { hasSpanRequest, resolveSpan, type SpanRequest } from "../story-map/agent";
+import { hasSpanRequest, resolveSpan, snapToCut, type SpanRequest } from "../story-map/agent";
 import type { StoryMap } from "../story-map/types";
 import type { TwelveLabs } from "twelvelabs-js";
 import {
@@ -82,6 +82,8 @@ export interface ExecContext {
   promptOverrides?: PromptOverrides;
   /** The title's Story Map, when one has been built: units and the numbered script. */
   storyMap?: StoryMap;
+  /** Camera cuts in the source (seconds), when detected. */
+  shotCuts?: number[];
   onProgress: (note: string) => Promise<void>;
   /**
    * Epoch-ms ceiling for this iteration's work. Tools that call slow vendors
@@ -419,14 +421,31 @@ function execEdit(
   for (const op of rawOps) {
     const req = op as EditOp & SpanRequest;
     if (!hasSpanRequest(req)) {
-      ops.push(op);
+      // A typed edge near a camera cut lands on the cut, and needs no look
+      const cuts = ctx.shotCuts ?? [];
+      const snapped = { ...op };
+      if (typeof op.start === "number") {
+        const c = snapToCut(cuts, op.start);
+        if (c !== null) {
+          snapped.start = c;
+          cleanEdges.push(c);
+        }
+      }
+      if (typeof op.end === "number") {
+        const c = snapToCut(cuts, op.end);
+        if (c !== null) {
+          snapped.end = c;
+          cleanEdges.push(c);
+        }
+      }
+      ops.push(snapped);
       continue;
     }
     if (!ctx.storyMap) {
       spanErrors.push(`${op.op} ${op.segmentId ?? ""}: this title has no Story Map yet, so units and sentence ids can't be used. Give start and end in seconds.`);
       continue;
     }
-    const span = resolveSpan(ctx.storyMap, req);
+    const span = resolveSpan(ctx.storyMap, req, ctx.shotCuts);
     if ("error" in span) {
       spanErrors.push(`${op.op} ${op.segmentId ?? ""}: ${span.error}`);
       continue;

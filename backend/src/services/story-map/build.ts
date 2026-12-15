@@ -48,11 +48,11 @@ export interface StoryMapSource {
 }
 
 /** The numbered script Claude reads: one sentence per line, with silences marked. */
-export function renderScript(sentences: Sentence[]): string {
+export function renderScript(sentences: Sentence[], cutAfter?: Set<number>): string {
   const lines: string[] = [];
   for (const s of sentences) {
     if (s.gapBefore >= SHOW_SILENCE_SEC) lines.push(`   [no dialogue for ${Math.round(s.gapBefore)}s]`);
-    lines.push(`${s.id} ${fmtTimecode(s.start)} ${s.text}`);
+    lines.push(`${s.id} ${fmtTimecode(s.start)} ${s.text}${cutAfter?.has(s.index) ? " [cut]" : ""}`);
   }
   const last = sentences[sentences.length - 1];
   if (last && last.gapAfter >= SHOW_SILENCE_SEC) lines.push(`   [no dialogue for ${Math.round(last.gapAfter)}s, to the end]`);

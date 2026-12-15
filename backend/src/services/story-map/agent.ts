@@ -11,6 +11,31 @@ import { fmt, fmtTimecode } from "../iq-agent/ledger";
 import { renderScript } from "./build";
 import { edgeQualityAfter, sentenceSpanTimes, type EdgeQuality, type Sentence } from "./sentences";
 import type { StoryMap } from "./types";
+import { cutInWindow, nearestCut } from "../shots/detect";
+
+/** A raw edge within this of a camera cut snaps onto the cut. */
+export const SNAP_TO_CUT_SEC = 0.5;
+
+/** The camera cut in the silence after sentence `i` (before the next one), if any. */
+export function cutAfterSentence(map: StoryMap, i: number, cuts: number[]): number | null {
+  if (!cuts.length) return null;
+  const s = map.sentences[i];
+  const next = map.sentences[i + 1];
+  // A cut a few frames into the next line still reads as a cut between lines
+  return cutInWindow(cuts, s.end, (next ? next.start : map.duration) + 0.15, s.end + 0.05);
+}
+
+/** The camera cut in the silence before sentence `i`, if any. */
+function cutBeforeSentence(map: StoryMap, i: number, cuts: number[]): number | null {
+  if (!cuts.length) return null;
+  if (i === 0) return cutInWindow(cuts, 0, map.sentences[0].start + 0.15, map.sentences[0].start);
+  return cutAfterSentence(map, i - 1, cuts);
+}
+
+/** Snap a typed edge onto a camera cut when one is within SNAP_TO_CUT_SEC. */
+export function snapToCut(cuts: number[], t: number): number | null {
+  return cuts.length ? nearestCut(cuts, t, SNAP_TO_CUT_SEC) : null;
+}
 
 const yesNo = (b: boolean, label: string) => (b ? ` ${label}` : "");
 
@@ -23,16 +48,18 @@ How to build a segment:
 - A segment is one unit, or several consecutive units that make one complete beat. Prefer whole units: their edges were chosen where the situation changes.
 - To trim inside a unit, use a sentence range. Open on a line a viewer can enter on (the unit's hook is a good default) and end where it lands (its payoff).
 - In edit_segments, give units ("units": ["U4","U5"]) or sentences ("from_sentence": "S120", "to_sentence": "S164") instead of start/end. Code places the exact times at the sentence edges, with a breath of air.
-- An edge marked clean (a finished sentence with silence after it) needs no visual check. An edge marked ok or tight, and any raw start/end you type, still gets checked with view_frames before you finish.
+- Edges are rated: "cut" (a camera cut in the silence between lines: the best edge there is), "clean" (a finished sentence with silence after it), "ok" or "tight". Cut and clean edges need no visual check; ok and tight ones still get a view_frames look before you finish. In the script, [cut] after a line marks a camera cut between it and the next line.
+- A start or end you type in seconds snaps onto a camera cut within half a second, and then needs no check either.
 - needsVisual units carry meaning the dialogue doesn't show: watch them before you use or drop them. Silences in the script ([no dialogue for 40s]) may be action worth keeping.
 - spoiler units reveal twists or the ending. Leave them out of anything meant to make people want to watch.
 - The map is a strong starting read, not a verdict. If the footage disagrees, trust the footage and say so.`;
 
-function edgeLabel(q: EdgeQuality): string {
-  return q === "clean" ? "clean" : q === "ok" ? "ok" : "tight";
+function edgeLabel(q: EdgeQuality, onCut: boolean): string {
+  return onCut ? "cut" : q;
 }
 
-export function renderStoryMapBlock(map: StoryMap): string {
+export function renderStoryMapBlock(map: StoryMap, cuts: number[] = []): string {
+  const sIndex = new Map(map.sentences.map((x) => [x.id, x.index]));
   const lines: string[] = [MAP_GUIDE, ""];
   if (map.logline) lines.push(`Logline: ${map.logline}`);
   lines.push(`Kind: ${map.kind}${map.tone ? `; tone: ${map.tone}` : ""}; speech covers ${Math.round(map.dialogueCoverage * 100)}% of the source.`);
@@ -51,7 +78,7 @@ export function renderStoryMapBlock(map: StoryMap): string {
     const flags = `${yesNo(u.spoiler, "[spoiler]")}${yesNo(u.needsVisual, "[needs visual]")}`;
     const hookPayoff = [u.hook ? `hook ${u.hook}` : "", u.payoff ? `payoff ${u.payoff}` : ""].filter(Boolean).join(", ");
     lines.push(
-      `${u.id} | ${u.first}–${u.last} | ${fmtTimecode(u.start)}–${fmtTimecode(u.end)} | ${fmt(u.end - u.start)} | ${u.role} | ${u.storyline ?? "-"} | ${u.standalone}/${u.strength} | ${edgeLabel(u.edgeIn)}→${edgeLabel(u.edgeOut)} | ${u.title}: ${u.summary}${hookPayoff ? ` (${hookPayoff})` : ""}${u.who.length ? ` Who: ${u.who.join(", ")}.` : ""}${flags}${u.notes ? ` Note: ${u.notes}` : ""}`,
+      `${u.id} | ${u.first}–${u.last} | ${fmtTimecode(u.start)}–${fmtTimecode(u.end)} | ${fmt(u.end - u.start)} | ${u.role} | ${u.storyline ?? "-"} | ${u.standalone}/${u.strength} | ${edgeLabel(u.edgeIn, cutBeforeSentence(map, sIndex.get(u.first)!, cuts) !== null)}→${edgeLabel(u.edgeOut, cutAfterSentence(map, sIndex.get(u.last)!, cuts) !== null)} | ${u.title}: ${u.summary}${hookPayoff ? ` (${hookPayoff})` : ""}${u.who.length ? ` Who: ${u.who.join(", ")}.` : ""}${flags}${u.notes ? ` Note: ${u.notes}` : ""}`,
     );
   }
   if (map.moments.length) {
@@ -61,8 +88,13 @@ export function renderStoryMapBlock(map: StoryMap): string {
   return lines.join("\n");
 }
 
-export function renderScriptBlock(map: StoryMap): string {
-  return `## The complete script\n\nOne sentence per line: id, start time, words.\n\n${renderScript(map.sentences)}`;
+export function renderScriptBlock(map: StoryMap, cuts: number[] = []): string {
+  const cutAfter = new Set<number>();
+  if (cuts.length) map.sentences.forEach((_, i) => cutAfterSentence(map, i, cuts) !== null && cutAfter.add(i));
+  const header = cuts.length
+    ? "One sentence per line: id, start time, words; [cut] marks a camera cut between that line and the next."
+    : "One sentence per line: id, start time, words.";
+  return `## The complete script\n\n${header}\n\n${renderScript(map.sentences, cutAfter)}`;
 }
 
 /* ---- Ids → exact times ------------------------------------------------- */
@@ -87,7 +119,7 @@ export function hasSpanRequest(op: SpanRequest): boolean {
 }
 
 /** Turn units or a sentence range into times, or explain what's wrong. */
-export function resolveSpan(map: StoryMap, op: SpanRequest): ResolvedSpan | { error: string } {
+export function resolveSpan(map: StoryMap, op: SpanRequest, cuts: number[] = []): ResolvedSpan | { error: string } {
   const sentences = map.sentences;
   const sIndex = new Map(sentences.map((s) => [s.id, s.index]));
   let a: number;
@@ -121,13 +153,16 @@ export function resolveSpan(map: StoryMap, op: SpanRequest): ResolvedSpan | { er
 
   const first = sentences[a];
   const last = sentences[b];
-  const { start, end } = sentenceSpanTimes(first, last);
+  const span = sentenceSpanTimes(first, last);
   const prev: Sentence | undefined = sentences[a - 1];
+  // A camera cut in the silence is the edge: the picture changes with the story
+  const cutIn = cutBeforeSentence(map, a, cuts);
+  const cutOut = cutAfterSentence(map, b, cuts);
   return {
-    start,
-    end,
-    cleanStart: !prev || edgeQualityAfter(prev) === "clean",
-    cleanEnd: edgeQualityAfter(last) === "clean",
+    start: cutIn ?? span.start,
+    end: cutOut ?? span.end,
+    cleanStart: cutIn !== null || !prev || edgeQualityAfter(prev) === "clean",
+    cleanEnd: cutOut !== null || edgeQualityAfter(last) === "clean",
     label,
   };
 }

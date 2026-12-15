@@ -63,6 +63,7 @@ import {
   setFramingMirror,
 } from "./thread";
 import { loadStoryMap } from "../story-map/store";
+import { loadShots } from "../shots/store";
 import { renderScriptBlock, renderStoryMapBlock } from "../story-map/agent";
 import type { StoryMap } from "../story-map/types";
 import { TOOL_SCHEMAS, toolLabel } from "./tools";
@@ -212,8 +213,16 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
         console.warn("[IQAgent] Could not load the Story Map:", err);
       }
     }
+    let shotCuts: number[] = [];
+    if (project.facts.shotsReady && BUCKET_NAME) {
+      try {
+        shotCuts = (await loadShots(BUCKET_NAME, project.facts.assetId))?.cuts ?? [];
+      } catch (err) {
+        console.warn("[IQAgent] Could not load camera cuts:", err);
+      }
+    }
     const pinnedTokens = storyMap
-      ? estimateTokens(renderStoryMapBlock(storyMap)) + estimateTokens(renderScriptBlock(storyMap))
+      ? estimateTokens(renderStoryMapBlock(storyMap, shotCuts)) + estimateTokens(renderScriptBlock(storyMap, shotCuts))
       : 0;
 
     // The project row is the source of truth for segments: it picks up any
@@ -239,6 +248,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
       blindSpotRefusals: 0,
       promptOverrides: thread.promptOverrides,
       storyMap,
+      shotCuts,
       onProgress: async () => undefined,
       deadlineAt: Date.now() + params.getRemainingTimeMs(),
     };
@@ -435,6 +445,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
             brief,
             overrides: ctx.promptOverrides,
             storyMap,
+            shotCuts,
           }),
           messages,
           tools: TOOL_SCHEMAS,

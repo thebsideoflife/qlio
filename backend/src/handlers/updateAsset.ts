@@ -19,6 +19,7 @@ import {
 import { fetchTranscriptFromS3 } from "../utils/transcript";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { loadStoryMap } from "../services/story-map/store";
+import { loadShots } from "../services/shots/store";
 import { checkAuth } from "../utils/auth";
 import { normalizeShowInfo } from "../services/show-info";
 
@@ -198,7 +199,7 @@ async function handleStoryMap(assetId: string, method: string) {
     new GetCommand({
       TableName: TABLE_NAME,
       Key: { assetId },
-      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl",
+      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount",
     }),
   );
   const asset = res.Item;
@@ -216,12 +217,15 @@ async function handleStoryMap(assetId: string, method: string) {
     return reply(202, { status: "building" });
   }
   const status = (asset.storyMapStatus as string | undefined) ?? "none";
-  const map = status === "ready" && process.env.BUCKET_NAME ? await loadStoryMap(process.env.BUCKET_NAME, assetId) : null;
+  const bucket = process.env.BUCKET_NAME;
+  const map = status === "ready" && bucket ? await loadStoryMap(bucket, assetId) : null;
+  const shots = asset.shotsStatus === "ready" && bucket ? await loadShots(bucket, assetId) : null;
   return reply(200, {
     status,
     ...(asset.storyMapError ? { error: asset.storyMapError } : {}),
     updatedAt: asset.storyMapUpdatedAt ?? null,
     map,
+    shots: { status: asset.shotsStatus ?? "none", count: asset.shotCount ?? null, cuts: shots?.cuts ?? [] },
   });
 }
 

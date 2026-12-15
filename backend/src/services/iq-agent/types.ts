@@ -507,4 +507,6 @@ export interface VideoFacts {
   category?: string;
   /** A Story Map has been built for this title (storymaps/{assetId}.json). */
   storyMapReady?: boolean;
+  /** Camera cuts have been detected (shots/{assetId}.json). */
+  shotsReady?: boolean;
 }

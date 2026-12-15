@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { buildSentences, edgeQualityAfter, sentenceSpanTimes, type Word } from "../services/story-map/sentences";
 import { normalizeStoryMap, renderScript } from "../services/story-map/build";
-import { renderStoryMapBlock, resolveSpan } from "../services/story-map/agent";
+import { renderScriptBlock, renderStoryMapBlock, resolveSpan, snapToCut } from "../services/story-map/agent";
 
 let checks = 0;
 const check = (name: string, fn: () => void) => {
@@ -142,5 +142,26 @@ check("the agent's map block lists units with flags", () => {
   assert.ok(block.includes("U3 | S6–S8 |"));
   assert.ok(block.includes("[spoiler] [needs visual]"));
   assert.ok(block.includes("Logline: A night that goes wrong."));
+});
+check("a camera cut in the silence becomes the edge, and is clean", () => {
+  // Docks (S4–S5) sit between silences at ~8–20 s and ~24–40 s; cuts in both
+  const span = resolveSpan(agentMap, { units: ["U2"] }, [19.5, 30]);
+  if ("error" in span) throw new Error(span.error);
+  assert.equal(span.start, 19.5);
+  assert.equal(span.end, 30);
+  assert.ok(span.cleanStart && span.cleanEnd);
+  // A cut mid-line is not an edge
+  const mid = resolveSpan(agentMap, { units: ["U2"] }, [21]);
+  if ("error" in mid) throw new Error(mid.error);
+  assert.notEqual(mid.start, 21);
+});
+check("the script marks cuts between lines; units show cut edges", () => {
+  assert.ok(renderScriptBlock(agentMap, [19.5]).includes("Out where? [cut]"));
+  assert.ok(renderStoryMapBlock(agentMap, [19.5, 30]).includes("| cut→cut |"));
+});
+check("typed edges snap onto a cut within half a second", () => {
+  assert.equal(snapToCut([10, 20], 20.4), 20);
+  assert.equal(snapToCut([10, 20], 20.6), null);
+  assert.equal(snapToCut([], 20), null);
 });
 console.log(`story-map: ${checks} checks passed`);

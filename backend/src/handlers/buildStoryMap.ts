@@ -7,6 +7,7 @@ import { Handler } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { parseTranscriptJson } from "../utils/transcript-format";
 import { buildStoryMap, StoryMapError } from "../services/story-map/build";
 import { saveStoryMap } from "../services/story-map/store";
@@ -15,6 +16,7 @@ import type { Word } from "../services/story-map/sentences";
 
 const docClient = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const s3 = new S3Client({});
+const lambdaClient = new LambdaClient({});
 const TABLE_NAME = process.env.TABLE_NAME!;
 const BUCKET = process.env.BUCKET_NAME!;
 /** A build that has been "building" this long died (timeout) and may be restarted. */
@@ -66,6 +68,12 @@ export const handler: Handler<{ assetId: string; force?: boolean }> = async (eve
   }
 
   await setStatus(assetId, { storyMapStatus: "building" }, ["storyMapError"]);
+  // Camera cuts sharpen the map's edges; find them alongside (skipped if done)
+  if (process.env.SHOTS_FUNCTION_NAME && asset.shotsStatus !== "ready" && asset.shotsStatus !== "building") {
+    await lambdaClient
+      .send(new InvokeCommand({ FunctionName: process.env.SHOTS_FUNCTION_NAME, InvocationType: "Event", Payload: Buffer.from(JSON.stringify({ assetId })) }))
+      .catch((err) => console.warn(`[StoryMap] could not start cut detection for ${assetId}:`, err));
+  }
   try {
     const words = await loadWords(asset.transcriptionUrl);
     const lastWordEnd = words.reduce((m, w) => Math.max(m, w.end), 0);
