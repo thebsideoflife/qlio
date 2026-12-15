@@ -59,6 +59,7 @@ import {
   Play,
   Pause,
   Layers,
+  BookOpen,
   Focus,
   ScanLine,
   Loader2,
@@ -75,6 +76,9 @@ interface TimelineProps {
   previewMode: boolean;
   onPreviewModeChange: (preview: boolean) => void;
   fps: number | null;
+  /** The Story view is open over the stage. */
+  storyOpen?: boolean;
+  onStoryToggle?: () => void;
 }
 
 type DragMode = "playhead" | "left" | "right" | "move" | "keyframe" | null;
@@ -137,6 +141,8 @@ export function Timeline({
   previewMode,
   onPreviewModeChange,
   fps,
+  storyOpen,
+  onStoryToggle,
 }: TimelineProps) {
   const { projectId } = useParams<{ projectId: string }>();
   const dispatch = useDispatch();
@@ -1673,6 +1679,18 @@ export function Timeline({
             {formatTimecode(effectiveCurrentTime)} / {formatTime(effectiveDuration)}
           </span>
         </div>
+
+        {onStoryToggle && (
+          <ToolbarIconButton
+            variant={storyOpen ? "default" : "outline"}
+            onClick={onStoryToggle}
+            tooltip="Story view"
+            className="w-auto px-2.5 gap-1"
+          >
+            <BookOpen />
+            <span className="text-xs font-semibold">Story</span>
+          </ToolbarIconButton>
+        )}
 
         <ToolbarIconButton
           variant={showAllKeyframes ? "default" : "outline"}

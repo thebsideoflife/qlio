@@ -5,6 +5,7 @@
  * Hydrated from `project.metadata` only (via savedInputs).
  */
 
+import { BRIEF_INSTRUCTIONS_EVENT, BRIEF_INSTRUCTIONS_MAX } from "@/lib/briefEvents";
 import { useEffect, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import {
@@ -118,6 +119,15 @@ export function BriefControls({
     SEGMENT_DURATION_DEFAULTS[DEFAULT_FORMAT].max,
   );
   const [userPrompt, setUserPrompt] = useState("");
+  // "Make a cut about…" from the Story view fills the instructions
+  useEffect(() => {
+    const onInstructions = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      if (typeof text === "string") setUserPrompt(text.slice(0, BRIEF_INSTRUCTIONS_MAX));
+    };
+    window.addEventListener(BRIEF_INSTRUCTIONS_EVENT, onInstructions);
+    return () => window.removeEventListener(BRIEF_INSTRUCTIONS_EVENT, onInstructions);
+  }, []);
   // Hold onChange until project.metadata has been applied once.
   const [publishReady, setPublishReady] = useState(false);
 
@@ -213,7 +223,7 @@ export function BriefControls({
     if (next === "compact_video") setRetain("auto");
   };
 
-  const maxLength = 8000;
+  const maxLength = BRIEF_INSTRUCTIONS_MAX;
 
   return (
     <div className={cn("space-y-5", disabled && "opacity-60 pointer-events-none")}>

@@ -23,7 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useSelector, useDispatch } from "react-redux";
+import { useSelector, useDispatch, useStore } from "react-redux";
 import type { RootState } from "@/store/store";
 import {
   selectSegment,
@@ -41,6 +41,8 @@ import {
   setAgentRunActive,
   setSourceFps,
   updateProjectTitle,
+  addSegment,
+  updateSegmentTitle,
 } from "@/store/editorSlice";
 import { useParams } from "react-router-dom";
 import {
@@ -77,6 +79,8 @@ import { resolveFramingAtSourceTime } from "@/remotion/segmentFrameBounds";
 import { probeSourceFps } from "@/lib/sourceFps";
 import { CutMarker } from "@/components/editor/ScriptTrim";
 import { useScriptTrim } from "@/components/editor/useScriptTrim";
+import { StoryView } from "@/components/editor/story/StoryView";
+import { BRIEF_INSTRUCTIONS_EVENT } from "@/lib/briefEvents";
 import type { AspectRatio } from "@/remotion/types";
 import {
   groupWordsForTranscript,
@@ -98,6 +102,8 @@ export default function Editor() {
     (state: RootState) => state.editor.selectedSegmentId,
   );
   const segments = useSelector((state: RootState) => state.editor.segments);
+  const editorAssetId = useSelector((state: RootState) => state.editor.assetId);
+  const store = useStore<RootState>();
   const currentTime = useSelector(
     (state: RootState) => state.editor.currentTime,
   );
@@ -153,6 +159,7 @@ export default function Editor() {
     return { width: SIDEBAR_DEFAULT_WIDTH, open: true };
   };
 
+  const [storyOpen, setStoryOpen] = useState(false);
   const [sidebarState, setSidebarState] = useState(readSidebarState);
   const sidebarOpen = sidebarState.open;
   const sidebarWidth = sidebarState.width;
@@ -791,9 +798,36 @@ export default function Editor() {
       <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-background">
         {/* Video Player with Caption Overlay */}
         <div
-          className="flex-1 min-h-0 bg-muted"
+          className="relative flex-1 min-h-0 bg-muted"
           onClick={handleBackgroundClick}
         >
+          {storyOpen && (
+            <div
+              className="absolute inset-0 z-30"
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <StoryView
+                assetId={editorAssetId}
+                currentTime={currentTime}
+                segments={segments.map((s) => ({ start: s.startTime, end: s.endTime }))}
+                onSeek={handleWordClick}
+                onAddSegment={(start, end, title) => {
+                  dispatch(addSegment({ atTime: start, endTime: end }));
+                  const id = store.getState().editor.selectedSegmentId;
+                  if (id) dispatch(updateSegmentTitle({ id, title }));
+                  handleWordClick(start);
+                }}
+                onCutAbout={(text) => {
+                  setSidebarOpen(true);
+                  setActiveTab("ai");
+                  // The IQ panel's form owns its instructions; hand them over
+                  window.setTimeout(() => window.dispatchEvent(new CustomEvent(BRIEF_INSTRUCTIONS_EVENT, { detail: text })), 50);
+                }}
+                onClose={() => setStoryOpen(false)}
+              />
+            </div>
+          )}
           <div className="flex h-full min-h-0 items-stretch justify-center gap-2 p-4">
             {/* Matches the zoom column so the frame stays optically centered. */}
             <div className="w-[4.5rem] shrink-0" aria-hidden />
@@ -860,6 +894,8 @@ export default function Editor() {
             previewMode={previewMode}
             onPreviewModeChange={setPreviewMode}
             fps={sourceFps}
+            storyOpen={storyOpen}
+            onStoryToggle={() => setStoryOpen((o) => !o)}
           />
         </div>
       </div>

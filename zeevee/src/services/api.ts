@@ -910,6 +910,15 @@ export interface StorySentence {
   complete: boolean;
 }
 
+export interface StorySpan {
+  title: string;
+  summary: string | null;
+  firstUnit: string;
+  lastUnit: string;
+  start: number;
+  end: number;
+}
+
 export interface StoryUnit {
   id: string;
   first: string;
@@ -926,6 +935,7 @@ export interface StoryUnit {
   payoff: string | null;
   spoiler: boolean;
   needsVisual: boolean;
+  feel?: "warm" | "funny" | "tense" | "provocative" | "dark" | "low_key";
   notes: string | null;
   start: number;
   end: number;
@@ -948,6 +958,8 @@ export interface StoryMap {
   characters: Array<{ name: string; description: string }>;
   storylines: Array<{ id: string; summary: string }>;
   ending: { summary: string; sentence: string | null } | null;
+  acts?: StorySpan[];
+  chapters?: StorySpan[];
   moments: Array<{ sentence: string; kind: string; why: string; time: number }>;
   units: StoryUnit[];
   sentences: StorySentence[];
@@ -960,7 +972,7 @@ export interface StoryMapResponse {
   error?: string;
   updatedAt: string | null;
   map: StoryMap | null;
-  shots?: { status: string; count: number | null; cuts: number[] };
+  shots?: { status: string; count: number | null; cuts: number[]; loudness?: number[] };
 }
 
 export const getStoryMap = async (assetId: string): Promise<StoryMapResponse> => {
