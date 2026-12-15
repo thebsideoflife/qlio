@@ -46,6 +46,8 @@ const DETAIL_CONCURRENCY = 4;
 const DETAIL_CONTEXT_SENTENCES = 6;
 /** ~120k tokens of script; past this the source is read in parts (not yet). */
 export const MAX_SCRIPT_CHARS = 420_000;
+/** Highlights kept per map (deaths are always kept on top of these). */
+const MAX_HIGHLIGHTS = 24;
 /** A silence this long is shown in the script: the story may move without words. */
 const SHOW_SILENCE_SEC = 4;
 
@@ -219,7 +221,9 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
       return { sentence: id, kind, why: str(m.why, 200), time: byId.get(id)!.start };
     })
     .filter((m): m is NonNullable<typeof m> => m !== null)
-    .slice(0, 40);
+    .sort((x, y) => x.time - y.time)
+    // Every death is kept; other highlights are capped so the list stays useful
+    .filter((m, _i, all) => m.kind === "death" || all.filter((o) => o.kind !== "death" && o.time <= m.time).length <= MAX_HIGHLIGHTS);
 
   const ending = raw.ending && typeof raw.ending === "object" ? (raw.ending as Record<string, unknown>) : null;
 

@@ -207,7 +207,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
 /**
  * Handle completion of a single (non-chunked) video indexing
  */
-async function handleSingleVideoCompletion(
+export async function handleSingleVideoCompletion(
   assetId: string,
   videoId: string,
 ): Promise<{ statusCode: number; headers?: any; body: string }> {
@@ -297,7 +297,7 @@ async function handleSingleVideoCompletion(
 /**
  * Handle completion of a chunk indexing task
  */
-async function handleChunkCompletion(
+export async function handleChunkCompletion(
   chunkTask: any,
   videoId: string,
   taskId: string,

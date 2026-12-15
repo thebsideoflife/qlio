@@ -207,4 +207,10 @@ check("acts and chapters snap to units, start at the opening and tile the source
   if ("error" in merged) throw new Error(merged.error);
   assert.deepEqual(merged.acts.map((a) => [a.title, a.firstUnit]), [["Act 1", "U1"]], "Act 2 started inside the merged unit, so it folds in");
 });
+check("every death is kept even past the highlight cap", () => {
+  const many = Array.from({ length: 30 }, () => ({ sentence: "S1", kind: "quote", why: "line" }));
+  const map = normalizeStoryMap({ units: [unit("S1", "S8", "All")], moments: [...many, { sentence: "S8", kind: "death", why: "he dies" }] }, src, sentences, "m");
+  assert.equal(map.moments.filter((m) => m.kind === "death").length, 1);
+  assert.equal(map.moments.filter((m) => m.kind !== "death").length, 24);
+});
 console.log(`story-map: ${checks} checks passed`);
