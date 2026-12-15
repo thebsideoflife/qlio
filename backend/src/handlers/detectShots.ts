@@ -13,7 +13,9 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { LambdaClient } from "@aws-sdk/client-lambda";
 import { spawn } from "child_process";
 import { ensureReframeProxy, runProxyChunk, type ProxyChunkPayload } from "../services/reframe-proxy";
-import { cleanCuts, parseSceneOutput, sceneDetectArgs, SHOTS_VERSION } from "../services/shots/detect";
+import { cleanCuts, loudnessArgs, parseLoudness, parseSceneOutput, sceneDetectArgs, SHOTS_VERSION } from "../services/shots/detect";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { saveShots } from "../services/shots/store";
 
 const docClient = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -46,9 +48,9 @@ async function setStatus(assetId: string, fields: Record<string, unknown>) {
   );
 }
 
-function runScan(url: string, timeoutMs: number): Promise<string> {
+function runScan(url: string, timeoutMs: number, args = sceneDetectArgs(url)): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG_PATH, sceneDetectArgs(url));
+    const child = spawn(FFMPEG_PATH, args);
     let out = "";
     let err = "";
     const timer = setTimeout(() => {
@@ -95,7 +97,15 @@ export const handler: Handler = async (event, context) => {
     const output = await runScan(proxy.url, Math.max(30_000, deadlineAt - Date.now()));
     const duration = proxy.durationSec ?? Number(asset.duration) ?? 0;
     const cuts = cleanCuts(parseSceneOutput(output), proxy.fps, duration);
-    await saveShots(BUCKET, { version: SHOTS_VERSION, assetId, createdAt: new Date().toISOString(), fps: proxy.fps, cuts });
+    // Loudness of every second, from the master's audio (the proxy has none)
+    let loudness: number[] | undefined;
+    try {
+      const src = await getSignedUrl(s3, new GetObjectCommand({ Bucket: BUCKET, Key: asset.key }), { expiresIn: 3600 });
+      loudness = parseLoudness(await runScan(src, Math.max(30_000, deadlineAt - Date.now()), loudnessArgs(src)));
+    } catch (err) {
+      console.warn(`[Shots] ${assetId}: no loudness curve:`, err);
+    }
+    await saveShots(BUCKET, { version: SHOTS_VERSION, assetId, createdAt: new Date().toISOString(), fps: proxy.fps, cuts, loudness });
     await setStatus(assetId, { shotsStatus: "ready", shotsVersion: SHOTS_VERSION, shotCount: cuts.length + 1 });
     console.log(`[Shots] ${assetId}: ${cuts.length} cuts in ${Math.round((Date.now() - started) / 1000)}s (proxy ${proxy.reused ? "reused" : "built"})`);
     return { assetId, cuts: cuts.length };

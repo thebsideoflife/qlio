@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { cleanCuts, cutInWindow, nearestCut, parseSceneOutput, sceneDetectArgs } from "../services/shots/detect";
+import { cleanCuts, cutInWindow, loudnessArgs, nearestCut, parseLoudness, parseSceneOutput, sceneDetectArgs } from "../services/shots/detect";
 
 let checks = 0;
 const check = (name: string, fn: () => void) => {
@@ -46,6 +46,21 @@ try {
     const out = execFileSync("ffmpeg", sceneDetectArgs(clip)).toString();
     const cuts = cleanCuts(parseSceneOutput(out), 25, 8);
     assert.deepEqual(cuts, [2, 4.4, 6], `found ${cuts.join(", ")}`);
+  });
+  check("loudness: one value per second, rising with the volume, silence at -90", () => {
+    const tone = path.join(dir, "tone.m4a");
+    // 2 s silence, 2 s quiet tone, 2 s loud tone
+    execFileSync("ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-y",
+      "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo:d=2",
+      "-f", "lavfi", "-i", "sine=f=440:r=44100:d=2,volume=0.05",
+      "-f", "lavfi", "-i", "sine=f=440:r=44100:d=2,volume=0.8",
+      "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1[a]", "-map", "[a]", "-c:a", "aac", tone,
+    ]);
+    const levels = parseLoudness(execFileSync("ffmpeg", loudnessArgs(tone)).toString());
+    assert.ok(levels.length >= 6 && levels.length <= 7, `${levels.length} seconds`);
+    assert.ok(levels[0] < -60, `silence ${levels[0]}`);
+    assert.ok(levels[2] > -60 && levels[2] < levels[4] - 15, `quiet ${levels[2]} loud ${levels[4]}`);
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });

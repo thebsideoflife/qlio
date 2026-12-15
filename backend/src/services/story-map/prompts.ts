@@ -2,9 +2,9 @@
  * Story Map prompts. Kept in code as first-class artifacts, versioned with
  * STORY_MAP_PROMPT_VERSION and stamped on every map.
  */
-import { UNIT_ROLES } from "./types";
+import { MOMENT_KINDS, UNIT_FEELS, UNIT_ROLES } from "./types";
 
-export const STORY_MAP_PROMPT_VERSION = "story-map-1.1.0";
+export const STORY_MAP_PROMPT_VERSION = "story-map-1.2.0";
 
 const UNIT_DEFINITION = `## What a story unit is
 
@@ -46,6 +46,10 @@ For each unit give only its first and last sentence ids and a title: five words 
 
 Also give the big picture: a logline, the kind of video, its tone, the characters (as the dialogue names them), the storylines ("A" is the main one), and how it ends.
 
+Mark the structure, by the sentence where each part starts:
+- acts: the large movements (Act 1, Act 2, Act 3 for a film or a drama; for sports, the periods or innings; for talk and documentary, the major parts). Two to five of them.
+- chapters: the named stretches a viewer would recognise, with a short title of five words or fewer and one sentence of summary. In a mystery where a character goes by several names, each name can be a chapter; in a game, a run of play; in a documentary, each case or topic. Usually three to eight.
+
 Call submit_structure once.`;
 
 /** Pass 2: details for a run of units, read closely. */
@@ -64,9 +68,10 @@ ${UNIT_DEFINITION}
 - hook: the best line in the unit to open a clip on (a sentence id inside the unit), or null; payoff: the sentence where it lands, or null
 - spoiler: true if it gives away a twist, a death, a reveal or the ending
 - needsVisual: true if the dialogue alone doesn't carry it (action, a montage, a reaction that matters)
+- feel: how it plays to a viewer, one of ${UNIT_FEELS.join(", ")}: warm (charm, romance, affection), funny, tense (danger, suspense, conflict), provocative (a shock, a twist, a revelation that unsettles), dark (death, grief, menace), low_key (setup, exposition, transition)
 - notes: anything an editor must know (for example, that it opens on a line that depends on the previous unit), or null
 
-Also list the moments in these units anyone cutting this video should know: hooks, quotable lines, reveals, laughs, cliffhangers.
+Also list the moments in these units anyone cutting this video should know: hooks, quotable lines, reveals, laughs, cliffhangers, and every death (kind "death").
 
 Call submit_unit_details once, with every unit you were given.`;
 
@@ -84,7 +89,7 @@ export const STORY_STRUCTURE_TOOL = {
   description: "Submit the units and the big picture, once.",
   input_schema: {
     type: "object",
-    required: ["logline", "kind", "tone", "characters", "storylines", "units", "ending"],
+    required: ["logline", "kind", "tone", "characters", "storylines", "units", "ending", "acts", "chapters"],
     properties: {
       logline: { type: "string", description: "One sentence: what this video is." },
       kind: {
@@ -110,6 +115,26 @@ export const STORY_STRUCTURE_TOOL = {
         },
       },
       ending: { type: ["object", "null"], properties: { summary: { type: "string" }, sentence: { type: ["string", "null"] } } },
+      acts: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["label", "first"],
+          properties: { label: { type: "string" }, first: { type: "string", description: "Sentence id where it starts" } },
+        },
+      },
+      chapters: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["title", "first"],
+          properties: {
+            title: { type: "string" },
+            summary: { type: "string" },
+            first: { type: "string", description: "Sentence id where it starts" },
+          },
+        },
+      },
     },
   },
 };
@@ -125,7 +150,7 @@ export const STORY_DETAIL_TOOL = {
         type: "array",
         items: {
           type: "object",
-          required: ["id", "summary", "who", "role", "standalone", "strength", "spoiler", "needsVisual"],
+          required: ["id", "summary", "who", "role", "standalone", "strength", "spoiler", "needsVisual", "feel"],
           properties: {
             id: { type: "string", description: "The unit id you were given, e.g. U7" },
             summary: { type: "string" },
@@ -139,6 +164,7 @@ export const STORY_DETAIL_TOOL = {
             payoff: { type: ["string", "null"] },
             spoiler: { type: "boolean" },
             needsVisual: { type: "boolean" },
+            feel: { type: "string", enum: UNIT_FEELS },
             notes: { type: ["string", "null"] },
           },
         },
@@ -150,7 +176,7 @@ export const STORY_DETAIL_TOOL = {
           required: ["sentence", "kind", "why"],
           properties: {
             sentence: { type: "string" },
-            kind: { type: "string", enum: ["hook", "quote", "reveal", "laugh", "cliffhanger", "emotional"] },
+            kind: { type: "string", enum: MOMENT_KINDS },
             why: { type: "string" },
           },
         },

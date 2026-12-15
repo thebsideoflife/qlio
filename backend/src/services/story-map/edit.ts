@@ -62,8 +62,11 @@ export function applyStoryMapEdit(map: StoryMap, edit: StoryMapEdit): StoryMap |
     return { error: "Unknown edit" };
   }
 
+  // Acts and chapters go back in as "starts at this sentence", then re-snap to the new units
+  const backToRaw = (spans: StoryMap["acts"], key: "label" | "title") =>
+    spans.map((sp) => ({ [key]: sp.title, summary: sp.summary, first: map.units.find((x) => x.id === sp.firstUnit)?.first }));
   const next = normalizeStoryMap(
-    { ...map, units },
+    { ...map, units, acts: backToRaw(map.acts ?? [], "label"), chapters: backToRaw(map.chapters ?? [], "title") },
     { assetId: map.assetId, title: "", duration: map.duration, words: [] },
     map.sentences,
     map.model,

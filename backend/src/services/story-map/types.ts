@@ -6,7 +6,7 @@
 import type { EdgeQuality, Sentence } from "./sentences";
 
 /** Bump when the shape or the prompt changes enough to rebuild old maps. */
-export const STORY_MAP_VERSION = 2;
+export const STORY_MAP_VERSION = 3;
 
 export type UnitRole =
   | "cold_open"
@@ -26,7 +26,21 @@ export const UNIT_ROLES: UnitRole[] = [
   "cold_open", "setup", "inciting", "rising", "turn", "climax", "resolution", "button", "aside", "recap", "tease", "credits",
 ];
 
-export type MomentKind = "hook" | "quote" | "reveal" | "laugh" | "cliffhanger" | "emotional";
+export const MOMENT_KINDS = ["hook", "quote", "reveal", "laugh", "cliffhanger", "emotional", "death"] as const;
+export type MomentKind = (typeof MOMENT_KINDS)[number];
+
+/** How a unit plays to a viewer: drives its colour in the Story view. */
+export const UNIT_FEELS = ["warm", "funny", "tense", "provocative", "dark", "low_key"] as const;
+export type UnitFeel = (typeof UNIT_FEELS)[number];
+
+export interface StorySpan {
+  title: string;
+  summary: string | null;
+  firstUnit: string;
+  lastUnit: string;
+  start: number;
+  end: number;
+}
 
 /** A story unit: the candidate segment. Code owns every time; the model picks sentence ids. */
 export interface StoryUnit {
@@ -53,6 +67,7 @@ export interface StoryUnit {
   spoiler: boolean;
   /** Its meaning depends on what's on screen (little or no dialogue carries it). */
   needsVisual: boolean;
+  feel: UnitFeel;
   notes: string | null;
   /** Speech with a little air before and after: where a cut of this unit goes. */
   start: number;
@@ -78,6 +93,9 @@ export interface StoryMap {
   characters: Array<{ name: string; description: string; firstSentence: string | null }>;
   storylines: Array<{ id: string; summary: string }>;
   ending: { summary: string; sentence: string | null } | null;
+  /** Large movements and named stretches, each starting at a unit (both tile the source). */
+  acts: StorySpan[];
+  chapters: StorySpan[];
   moments: Array<{ sentence: string; kind: MomentKind; why: string; time: number }>;
   units: StoryUnit[];
   sentences: Sentence[];

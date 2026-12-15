@@ -21,7 +21,18 @@ import {
   type Sentence,
   type Word,
 } from "./sentences";
-import { STORY_MAP_VERSION, UNIT_ROLES, type MomentKind, type StoryMap, type StoryUnit, type UnitRole } from "./types";
+import {
+  MOMENT_KINDS,
+  STORY_MAP_VERSION,
+  UNIT_FEELS,
+  UNIT_ROLES,
+  type MomentKind,
+  type StoryMap,
+  type StorySpan,
+  type StoryUnit,
+  type UnitFeel,
+  type UnitRole,
+} from "./types";
 
 /** Model for the read. Overridable so a stronger model can be tried on dev. */
 export const STORY_MAP_MODEL = process.env.SPORELABS_STORY_MODEL || SPORELABS_SONNET_MODEL;
@@ -188,6 +199,7 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
       payoff: sentenceOrNull(u.payoff, d.a, d.b),
       spoiler: u.spoiler === true,
       needsVisual: u.needsVisual === true,
+      feel: (UNIT_FEELS as readonly string[]).includes(String(u.feel)) ? (u.feel as UnitFeel) : "low_key",
       notes: strOrNull(u.notes, 300),
       start: i === 0 ? Math.min(start, first.start) : start,
       end,
@@ -203,7 +215,7 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
     .map((m) => {
       const id = sentenceOrNull(m?.sentence);
       if (!id) return null;
-      const kind = ["hook", "quote", "reveal", "laugh", "cliffhanger", "emotional"].includes(String(m.kind)) ? (m.kind as MomentKind) : "quote";
+      const kind = (MOMENT_KINDS as readonly string[]).includes(String(m.kind)) ? (m.kind as MomentKind) : "quote";
       return { sentence: id, kind, why: str(m.why, 200), time: byId.get(id)!.start };
     })
     .filter((m): m is NonNullable<typeof m> => m !== null)
@@ -229,12 +241,53 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
       .filter((s) => s.id)
       .slice(0, 6),
     ending: ending ? { summary: str(ending.summary, 400), sentence: sentenceOrNull(ending.sentence) } : null,
+    acts: spansFrom(raw.acts, "label", units, sentences),
+    chapters: spansFrom(raw.chapters, "title", units, sentences),
     moments,
     units,
     sentences,
     dialogueCoverage: dialogueCoverageOf(sentences, src.duration),
     repairs,
   };
+}
+
+/**
+ * Acts and chapters, held to the units: each starts at the unit holding its
+ * first sentence, the first starts at the beginning, and they tile the source.
+ */
+export function spansFrom(raw: unknown, titleKey: "label" | "title", units: StoryUnit[], sentences: Sentence[]): StorySpan[] {
+  if (!Array.isArray(raw) || units.length === 0) return [];
+  const sIndex = new Map(sentences.map((s) => [s.id, s.index]));
+  const unitAt = (sentenceIdx: number) =>
+    units.findIndex((u) => sIndex.get(u.first)! <= sentenceIdx && sentenceIdx <= sIndex.get(u.last)!);
+  const starts = new Map<number, { title: string; summary: string | null }>();
+  for (const item of raw as Record<string, unknown>[]) {
+    const si = typeof item?.first === "string" ? sIndex.get(item.first.trim().toUpperCase()) : undefined;
+    const title = str(item?.[titleKey], 60);
+    if (si === undefined || !title) continue;
+    const k = unitAt(si);
+    if (k >= 0 && !starts.has(k)) starts.set(k, { title, summary: strOrNull(item.summary, 300) });
+  }
+  const order = [...starts.keys()].sort((a, b) => a - b);
+  if (order.length === 0) return [];
+  if (order[0] !== 0) {
+    // The first span reaches back to the opening
+    starts.set(0, starts.get(order[0])!);
+    starts.delete(order[0]);
+    order[0] = 0;
+  }
+  return order.map((k, i) => {
+    const endK = (order[i + 1] ?? units.length) - 1;
+    const meta = starts.get(k)!;
+    return {
+      title: meta.title,
+      summary: meta.summary,
+      firstUnit: units[k].id,
+      lastUnit: units[endK].id,
+      start: units[k].outerStart,
+      end: units[endK].outerEnd,
+    };
+  });
 }
 
 /* ---- The read ----------------------------------------------------------- */

@@ -187,4 +187,24 @@ check("storyline ids are single letters, however the model writes them", () => {
   assert.equal(storylineId("none"), null);
   assert.equal(storylineId(null), null);
 });
+check("acts and chapters snap to units, start at the opening and tile the source", () => {
+  const map = normalizeStoryMap(
+    {
+      units: [unit("S1", "S3", "Kitchen"), unit("S4", "S5", "Docks"), unit("S6", "S8", "Confrontation", { feel: "dark" })],
+      acts: [{ label: "Act 1", first: "S2" }, { label: "Act 2", first: "S5" }, { label: "Nonsense", first: "S99" }],
+      chapters: [{ title: "The boat", summary: "Nine o'clock", first: "S4" }],
+    },
+    src, sentences, "m",
+  );
+  assert.deepEqual(map.acts.map((a) => [a.title, a.firstUnit, a.lastUnit]), [["Act 1", "U1", "U1"], ["Act 2", "U2", "U3"]]);
+  assert.equal(map.acts[0].start, 0);
+  assert.equal(map.acts[1].end, 60);
+  assert.equal(map.chapters.length, 1, "a lone chapter reaches back to the opening");
+  assert.deepEqual([map.chapters[0].firstUnit, map.chapters[0].lastUnit, map.chapters[0].summary], ["U1", "U3", "Nine o'clock"]);
+  assert.equal(map.units[2].feel, "dark");
+  assert.equal(map.units[0].feel, "low_key", "missing feel defaults to low_key");
+  const merged = applyStoryMapEdit(map, { action: "merge", unit: "U1" });
+  if ("error" in merged) throw new Error(merged.error);
+  assert.deepEqual(merged.acts.map((a) => [a.title, a.firstUnit]), [["Act 1", "U1"]], "Act 2 started inside the merged unit, so it folds in");
+});
 console.log(`story-map: ${checks} checks passed`);

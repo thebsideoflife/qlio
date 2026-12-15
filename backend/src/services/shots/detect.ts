@@ -11,7 +11,7 @@
 export const CUT_THRESHOLD = 0.3;
 /** Shots shorter than this are flashes or flicker, not cuts. */
 export const MIN_SHOT_SEC = 0.4;
-export const SHOTS_VERSION = 1;
+export const SHOTS_VERSION = 2;
 
 export interface ShotCuts {
   version: number;
@@ -20,6 +20,43 @@ export interface ShotCuts {
   fps: number;
   /** Time of the first frame of each new shot, ascending (seconds). */
   cuts: number[];
+  /** Loudness of each second of the source audio (RMS, dBFS; silence is -90). */
+  loudness?: number[];
+}
+
+/** FFmpeg arguments: the RMS level of each one-second block of the first audio track. */
+export function loudnessArgs(input: string): string[] {
+  return [
+    "-hide_banner", "-nostdin", "-loglevel", "error",
+    "-i", input,
+    "-vn", "-sn", "-dn", "-map", "0:a:0",
+    "-af",
+    "aresample=8000,aformat=channel_layouts=mono,asetnsamples=n=8000:p=0," +
+      "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level," +
+      "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+    "-f", "null", "-",
+  ];
+}
+
+/** Parse the per-second RMS print into an array indexed by second. */
+export function parseLoudness(text: string): number[] {
+  const out: number[] = [];
+  let t: number | null = null;
+  for (const line of text.split("\n")) {
+    const time = /pts_time:([\d.]+)/.exec(line);
+    if (time) {
+      t = Number(time[1]);
+      continue;
+    }
+    const level = /lavfi\.astats\.Overall\.RMS_level=(-?[\d.]+|-inf|inf|nan)/.exec(line);
+    if (level && t !== null) {
+      const v = Number(level[1]);
+      out[Math.round(t)] = Number.isFinite(v) ? Math.max(-90, Math.round(v * 10) / 10) : -90;
+      t = null;
+    }
+  }
+  for (let i = 0; i < out.length; i++) if (out[i] === undefined) out[i] = -90;
+  return out;
 }
 
 /** FFmpeg arguments: print the time and score of every frame over the threshold. */
