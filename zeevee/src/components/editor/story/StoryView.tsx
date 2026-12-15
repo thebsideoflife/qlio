@@ -39,17 +39,17 @@ function clock(t: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
+/** Width of an element that may mount later (a callback ref, so it attaches whenever it appears). */
 function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+  const [el, setEl] = useState<T | null>(null);
   const [width, setWidth] = useState(800);
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => setWidth(Math.max(320, entry.contentRect.width)));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  return [ref, width] as const;
+  }, [el]);
+  return [setEl, width] as const;
 }
 
 function curvePath(curve: Curve, x: (t: number) => number, top: number, height: number, area: boolean): string {
@@ -128,7 +128,7 @@ export function StoryView({
   if (!assetId) return null;
   if (!map) {
     return (
-      <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+      <div className="flex h-full items-center justify-center gap-2 bg-background text-sm text-muted-foreground">
         {data?.status === "building" || !data ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
         {data?.status === "building"
           ? "Reading the story…"
