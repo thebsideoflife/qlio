@@ -248,7 +248,7 @@ export function BriefControls({
                     className={cn(
                       "px-4 py-2 rounded-lg text-sm font-medium transition-all border-2",
                       retain === opt.value
-                        ? "bg-brand-600 border-brand-600 text-white shadow-md"
+                        ? "bg-brand-500/10 border-brand-500 text-brand-700 dark:text-brand-300"
                         : "bg-card border-border hover:border-brand-400 text-foreground",
                     )}
                   >
@@ -338,7 +338,7 @@ function OptionGrid({
                   "flex flex-col items-center gap-1 p-2.5 rounded-lg border-2 transition-all",
                   isDisabled && "cursor-not-allowed opacity-50",
                   selected && !isDisabled
-                    ? "bg-brand-600 border-brand-600 text-white shadow-md"
+                    ? "bg-brand-500/10 border-brand-500 text-brand-700 dark:text-brand-300"
                     : "bg-card border-border hover:border-brand-400",
                 )}
               >

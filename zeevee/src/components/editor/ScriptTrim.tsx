@@ -39,14 +39,14 @@ export function SelectionMenuView({
       {canCreate && (
         <button
           type="button"
-          className={cn(btn, "bg-brand-600 text-white hover:bg-brand-500")}
+          className={cn(btn, "border border-brand-500 bg-transparent text-brand-700 dark:text-brand-300 hover:bg-brand-500/10 dark:hover:bg-brand-500/15")}
           onClick={() => onAction("new")}
         >
           New clip
         </button>
       )}
       {canTrim && (
-        <button type="button" className={cn(btn, "bg-brand-600 text-white hover:bg-brand-500")} onClick={() => onAction("clip")}>
+        <button type="button" className={cn(btn, "border border-brand-500 bg-transparent text-brand-700 dark:text-brand-300 hover:bg-brand-500/10 dark:hover:bg-brand-500/15")} onClick={() => onAction("clip")}>
           {targetNumber ? `Trim clip ${targetNumber} to this` : "Trim clip to this"}
         </button>
       )}
