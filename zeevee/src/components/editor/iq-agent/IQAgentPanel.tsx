@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -23,6 +23,8 @@ import {
 import { cn } from "@/lib/utils";
 import { AgentThread } from "./AgentThread";
 import { BriefControls } from "./BriefControls";
+import { StoryMapSection } from "./StoryMapSection";
+import type { RootState } from "@/store/store";
 import { PromptsEditor } from "./PromptsEditor";
 import { STAGE_LABELS, type AgentBrief } from "@/services/agentTypes";
 import type { IQAgentState } from "@/hooks/useIQAgent";
@@ -56,6 +58,8 @@ export interface IQAgentPanelProps {
   onAutoFrameChange: (enabled: boolean) => void;
   targetAspectRatio: string;
   onPlatformChange?: (platform: string) => void;
+  /** Move the playhead (Story Map rows seek). */
+  onSeek?: (time: number) => void;
 }
 
 export function IQAgentPanel({
@@ -66,8 +70,10 @@ export function IQAgentPanel({
   onAutoFrameChange,
   targetAspectRatio,
   onPlatformChange,
+  onSeek,
 }: IQAgentPanelProps) {
   const dispatch = useDispatch();
+  const assetId = useSelector((s: RootState) => s.editor.assetId);
   const [inputs, setInputs] = useState<AgentBrief | null>(null);
   const [draft, setDraft] = useState("");
   // Skip hydrate publish so opening a project does not mark the editor dirty.
@@ -177,6 +183,7 @@ export function IQAgentPanel({
                 at any point — while it's working or after it's done.
               </p>
             )}
+            <StoryMapSection assetId={assetId} disabled={agent.isRunning} onSeek={(t) => onSeek?.(t)} />
             <BriefControls
               disabled={agent.isRunning}
               savedInputs={savedInputs}

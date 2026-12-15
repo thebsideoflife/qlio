@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { buildSentences, edgeQualityAfter, sentenceSpanTimes, type Word } from "../services/story-map/sentences";
 import { normalizeStoryMap, renderScript } from "../services/story-map/build";
+import { applyStoryMapEdit } from "../services/story-map/edit";
 import { renderScriptBlock, renderStoryMapBlock, resolveSpan, snapToCut } from "../services/story-map/agent";
 
 let checks = 0;
@@ -163,5 +164,20 @@ check("typed edges snap onto a cut within half a second", () => {
   assert.equal(snapToCut([10, 20], 20.4), 20);
   assert.equal(snapToCut([10, 20], 20.6), null);
   assert.equal(snapToCut([], 20), null);
+});
+check("producer corrections: merge, split, rename, all re-tiled and renumbered", () => {
+  const merged = applyStoryMapEdit(agentMap, { action: "merge", unit: "U1" });
+  if ("error" in merged) throw new Error(merged.error);
+  assert.deepEqual(merged.units.map((u) => [u.id, u.first, u.last]), [["U1", "S1", "S5"], ["U2", "S6", "S8"]]);
+  assert.ok(merged.editedAt);
+  const split = applyStoryMapEdit(agentMap, { action: "split", unit: "U3", at: "S8" });
+  if ("error" in split) throw new Error(split.error);
+  assert.deepEqual(split.units.map((u) => [u.first, u.last]), [["S1", "S3"], ["S4", "S5"], ["S6", "S7"], ["S8", "S8"]]);
+  assert.equal(split.units[3].title, "Confrontation (cont.)");
+  const renamed = applyStoryMapEdit(agentMap, { action: "edit", unit: "U2", title: "The boat at nine" });
+  if ("error" in renamed) throw new Error(renamed.error);
+  assert.equal(renamed.units[1].title, "The boat at nine");
+  assert.ok("error" in applyStoryMapEdit(agentMap, { action: "merge", unit: "U3" }), "nothing after the last unit");
+  assert.ok("error" in applyStoryMapEdit(agentMap, { action: "split", unit: "U3", at: "S6" }), "can't split at the first sentence");
 });
 console.log(`story-map: ${checks} checks passed`);

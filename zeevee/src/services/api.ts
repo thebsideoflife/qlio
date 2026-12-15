@@ -892,3 +892,94 @@ export const startSegmentFraming = async (
   );
   return response.data;
 };
+
+/* ---- Story Map: the whole script read once and split into story units ---- */
+
+export type StoryUnitRole =
+  | "cold_open" | "setup" | "inciting" | "rising" | "turn" | "climax"
+  | "resolution" | "button" | "aside" | "recap" | "tease" | "credits";
+
+export interface StorySentence {
+  id: string;
+  index: number;
+  start: number;
+  end: number;
+  text: string;
+  gapBefore: number;
+  gapAfter: number;
+  complete: boolean;
+}
+
+export interface StoryUnit {
+  id: string;
+  first: string;
+  last: string;
+  title: string;
+  summary: string;
+  who: string[];
+  where: string | null;
+  storyline: string | null;
+  role: StoryUnitRole;
+  standalone: number;
+  strength: number;
+  hook: string | null;
+  payoff: string | null;
+  spoiler: boolean;
+  needsVisual: boolean;
+  notes: string | null;
+  start: number;
+  end: number;
+  outerStart: number;
+  outerEnd: number;
+  edgeIn: "clean" | "ok" | "tight";
+  edgeOut: "clean" | "ok" | "tight";
+}
+
+export interface StoryMap {
+  version: number;
+  assetId: string;
+  createdAt: string;
+  editedAt?: string;
+  model: string;
+  duration: number;
+  logline: string;
+  kind: string;
+  tone: string;
+  characters: Array<{ name: string; description: string }>;
+  storylines: Array<{ id: string; summary: string }>;
+  ending: { summary: string; sentence: string | null } | null;
+  moments: Array<{ sentence: string; kind: string; why: string; time: number }>;
+  units: StoryUnit[];
+  sentences: StorySentence[];
+  dialogueCoverage: number;
+  repairs: string[];
+}
+
+export interface StoryMapResponse {
+  status: "none" | "building" | "ready" | "failed";
+  error?: string;
+  updatedAt: string | null;
+  map: StoryMap | null;
+  shots?: { status: string; count: number | null; cuts: number[] };
+}
+
+export const getStoryMap = async (assetId: string): Promise<StoryMapResponse> => {
+  const response = await axios.get(`${API_URL}/assets/${assetId}/story-map`, { headers: getAuthHeaders() });
+  return response.data;
+};
+
+/** Read the script again from scratch (runs in the background). */
+export const rebuildStoryMap = async (assetId: string) => {
+  await axios.post(`${API_URL}/assets/${assetId}/story-map`, {}, { headers: getAuthHeaders() });
+};
+
+export type StoryMapEdit =
+  | { action: "merge"; unit: string }
+  | { action: "split"; unit: string; at: string }
+  | { action: "edit"; unit: string; title?: string; summary?: string };
+
+/** Correct the map: merge a unit with the next, split one, rename one. */
+export const editStoryMap = async (assetId: string, edit: StoryMapEdit): Promise<StoryMap> => {
+  const response = await axios.post(`${API_URL}/assets/${assetId}/story-map`, edit, { headers: getAuthHeaders() });
+  return response.data.map as StoryMap;
+};

@@ -965,6 +965,7 @@ export default function Editor() {
                     autoFrameEnabled={autoFrameEnabled}
                     onAutoFrameChange={setAutoFrameEnabled}
                     targetAspectRatio={globalFraming.aspectRatio}
+                    onSeek={handleWordClick}
                     onPlatformChange={(platform) => {
                       const next = platformToAspectRatio(platform);
                       if (next === globalFraming.aspectRatio) return;

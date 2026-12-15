@@ -85,4 +85,6 @@ export interface StoryMap {
   dialogueCoverage: number;
   /** Problems code found and fixed in the model's answer, for the record. */
   repairs: string[];
+  /** Set when a producer corrected the map by hand. */
+  editedAt?: string;
 }

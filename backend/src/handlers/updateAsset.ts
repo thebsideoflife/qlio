@@ -18,7 +18,8 @@ import {
 } from "../services/posterArt";
 import { fetchTranscriptFromS3 } from "../utils/transcript";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { loadStoryMap } from "../services/story-map/store";
+import { loadStoryMap, saveStoryMap } from "../services/story-map/store";
+import { applyStoryMapEdit, type StoryMapEdit } from "../services/story-map/edit";
 import { loadShots } from "../services/shots/store";
 import { checkAuth } from "../utils/auth";
 import { normalizeShowInfo } from "../services/show-info";
@@ -194,7 +195,7 @@ async function resolveParent(
  * GET  /assets/{assetId}/story-map → { status, error?, map? }
  * POST /assets/{assetId}/story-map → rebuild it (runs in the background)
  */
-async function handleStoryMap(assetId: string, method: string) {
+async function handleStoryMap(assetId: string, method: string, rawBody: string | null) {
   const res = await docClient.send(
     new GetCommand({
       TableName: TABLE_NAME,
@@ -204,6 +205,31 @@ async function handleStoryMap(assetId: string, method: string) {
   );
   const asset = res.Item;
   if (!asset) return reply(404, { error: "Title not found" });
+  const body = (() => {
+    try {
+      return JSON.parse(rawBody || "{}") as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  })();
+  // A producer's correction: merge, split or rename a unit
+  if (method === "POST" && ["merge", "split", "edit"].includes(String(body.action))) {
+    const bucket = process.env.BUCKET_NAME;
+    const map = asset.storyMapStatus === "ready" && bucket ? await loadStoryMap(bucket, assetId) : null;
+    if (!map || !bucket) return reply(409, { error: "This title has no Story Map to correct yet" });
+    const next = applyStoryMapEdit(map, body as unknown as StoryMapEdit);
+    if ("error" in next) return reply(400, { error: next.error });
+    await saveStoryMap(bucket, next);
+    await docClient.send(
+      new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { assetId },
+        UpdateExpression: "SET storyMapUnits = :n, storyMapUpdatedAt = :u",
+        ExpressionAttributeValues: { ":n": next.units.length, ":u": new Date().toISOString() },
+      }),
+    );
+    return reply(200, { status: "ready", map: next });
+  }
   if (method === "POST") {
     if (!process.env.STORY_MAP_FUNCTION_NAME) return reply(503, { error: "Story maps are not set up here" });
     if (!asset.transcriptionUrl) return reply(409, { error: "This title has no transcript yet" });
@@ -254,7 +280,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     ).toUpperCase();
     const path = String((event as { rawPath?: string }).rawPath ?? event.path ?? "");
     if (path.endsWith("/story-map")) {
-      return await handleStoryMap(assetId, method);
+      return await handleStoryMap(assetId, method, event.body);
     }
     if (path.endsWith("/poster") || path.endsWith("/poster-search")) {
       try {
