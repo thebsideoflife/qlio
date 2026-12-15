@@ -221,9 +221,10 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
       return { sentence: id, kind, why: str(m.why, 200), time: byId.get(id)!.start };
     })
     .filter((m): m is NonNullable<typeof m> => m !== null)
-    .sort((x, y) => x.time - y.time)
-    // Every death is kept; other highlights are capped so the list stays useful
-    .filter((m, _i, all) => m.kind === "death" || all.filter((o) => o.kind !== "death" && o.time <= m.time).length <= MAX_HIGHLIGHTS);
+    .sort((x, y) => x.time - y.time);
+  // Every death is kept; other highlights are capped so the list stays useful
+  let highlightsKept = 0;
+  const keptMoments = moments.filter((m) => m.kind === "death" || ++highlightsKept <= MAX_HIGHLIGHTS);
 
   const ending = raw.ending && typeof raw.ending === "object" ? (raw.ending as Record<string, unknown>) : null;
 
@@ -247,7 +248,7 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
     ending: ending ? { summary: str(ending.summary, 400), sentence: sentenceOrNull(ending.sentence) } : null,
     acts: spansFrom(raw.acts, "label", units, sentences),
     chapters: spansFrom(raw.chapters, "title", units, sentences),
-    moments,
+    moments: keptMoments,
     units,
     sentences,
     dialogueCoverage: dialogueCoverageOf(sentences, src.duration),
