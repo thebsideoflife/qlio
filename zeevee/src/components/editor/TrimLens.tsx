@@ -511,7 +511,7 @@ export function TrimLens({
                   "absolute top-1 h-[20px] rounded-sm border-l px-0.5 text-[11px] leading-[20px] overflow-hidden whitespace-nowrap cursor-pointer z-10",
                   "hover:bg-amber-400 hover:text-stone-900 hover:border-amber-500 hover:overflow-visible hover:z-30",
                   inClip
-                    ? "bg-brand-500/25 border-brand-300/60 text-foreground"
+                    ? "bg-gold-500/25 border-gold-300/60 text-foreground"
                     : "bg-foreground/5 border-foreground/20 text-muted-foreground",
                 )}
                 style={{ left: X(w.start), width: Math.max(2, (w.end - w.start) * pps) }}
@@ -536,7 +536,7 @@ export function TrimLens({
                 key={s.id}
                 className={cn(
                   "absolute top-[26px] h-[40px] rounded-sm pointer-events-none",
-                  active ? "bg-brand-500/80" : "bg-brand-600/30",
+                  active ? "bg-gold-500/80" : "bg-gold-600/30",
                 )}
                 style={{ left, width: Math.max(1, right - left) }}
               />
@@ -560,7 +560,7 @@ export function TrimLens({
                 <div
                   className={cn(
                     "h-full rounded-full",
-                    active ? "w-1 bg-amber-400" : "w-0.5 bg-brand-200",
+                    active ? "w-1 bg-amber-400" : "w-0.5 bg-gold-200",
                   )}
                 />
               </div>

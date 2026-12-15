@@ -2120,10 +2120,10 @@ export function Timeline({
                   className={cn(
                     "absolute inset-y-0 cursor-pointer rounded",
                     selectedId === segment.id && selectionMode === "segment"
-                      ? "bg-brand-500 ring-2 ring-brand-400 z-10"
+                      ? "bg-gold-400 ring-2 ring-gold-200 z-10"
                       : selectedId === segment.id
-                        ? "bg-brand-600/70 ring-2 ring-amber-400/60 z-10"
-                        : "bg-brand-600/70 hover:bg-brand-500/80",
+                        ? "bg-gold-500/85 ring-2 ring-gold-300/70 z-10"
+                        : "bg-gold-600/80 hover:bg-gold-500/90",
                   )}
                   style={{ left: `${left}px`, width: `${width}px` }}
                   onClick={(e) => handleSegmentClick(e, segment.id)}
@@ -2183,18 +2183,18 @@ export function Timeline({
                             );
                           }
                         }}
-                        className="text-[10px] text-white font-semibold max-w-full pointer-events-auto"
+                        className="text-[10px] text-stone-950 font-semibold max-w-full pointer-events-auto"
                         inputClassName="h-5 text-[10px] font-semibold text-foreground px-1"
                       />
                     </div>
                   )}
                   {width > 60 && (
-                    <div className="absolute bottom-1 left-1 text-[9px] text-white/50 font-mono pointer-events-none">
+                    <div className="absolute bottom-1 left-1 text-[9px] text-stone-950/55 font-mono pointer-events-none">
                       {formatTime(segment.startTime)}
                     </div>
                   )}
                   {width > 80 && (
-                    <div className="absolute bottom-1 right-1 text-[9px] text-white/50 font-mono pointer-events-none">
+                    <div className="absolute bottom-1 right-1 text-[9px] text-stone-950/55 font-mono pointer-events-none">
                       {formatTime(segment.endTime)}
                     </div>
                   )}
