@@ -84,6 +84,12 @@ export function dialogueCoverageOf(sentences: Sentence[], duration: number): num
 
 const str = (v: unknown, max = 400): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const strOrNull = (v: unknown, max = 400): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+/** "A", from "A", "Storyline A" or "A-story"; null otherwise. */
+export function storylineId(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const m = /^\s*(?:storyline\s+|story\s+)?([A-Za-z])(?:\b|-)/i.exec(v);
+  return m ? m[1].toUpperCase() : null;
+}
 const score = (v: unknown): number => Math.min(5, Math.max(1, Math.round(Number(v) || 3)));
 
 /**
@@ -174,7 +180,7 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
       summary: str(u.summary, 600),
       who: Array.isArray(u.who) ? (u.who as unknown[]).map((w) => str(w, 60)).filter(Boolean).slice(0, 12) : [],
       where: strOrNull(u.where, 80),
-      storyline: strOrNull(u.storyline, 8),
+      storyline: storylineId(u.storyline),
       role,
       standalone: score(u.standalone),
       strength: score(u.strength),

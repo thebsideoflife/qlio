@@ -1,7 +1,7 @@
 /** Story Map: sentences from words, clean edges, and holding the model's map to the script. */
 import assert from "node:assert/strict";
 import { buildSentences, edgeQualityAfter, sentenceSpanTimes, type Word } from "../services/story-map/sentences";
-import { normalizeStoryMap, renderScript } from "../services/story-map/build";
+import { normalizeStoryMap, renderScript, storylineId } from "../services/story-map/build";
 import { applyStoryMapEdit } from "../services/story-map/edit";
 import { renderScriptBlock, renderStoryMapBlock, resolveSpan, snapToCut } from "../services/story-map/agent";
 
@@ -179,5 +179,12 @@ check("producer corrections: merge, split, rename, all re-tiled and renumbered",
   assert.equal(renamed.units[1].title, "The boat at nine");
   assert.ok("error" in applyStoryMapEdit(agentMap, { action: "merge", unit: "U3" }), "nothing after the last unit");
   assert.ok("error" in applyStoryMapEdit(agentMap, { action: "split", unit: "U3", at: "S6" }), "can't split at the first sentence");
+});
+check("storyline ids are single letters, however the model writes them", () => {
+  assert.equal(storylineId("A"), "A");
+  assert.equal(storylineId("Storyline B"), "B");
+  assert.equal(storylineId("c-story"), "C");
+  assert.equal(storylineId("none"), null);
+  assert.equal(storylineId(null), null);
 });
 console.log(`story-map: ${checks} checks passed`);

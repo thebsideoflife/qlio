@@ -48,6 +48,12 @@ const ROLE_LABELS: Record<StoryUnitRole, string> = {
 
 const POLL_MS = 5000;
 
+/** "A" from "A", "Storyline A" or "A-story" (older maps stored the long form). */
+function storyLetter(v: string | null): string | null {
+  const m = v ? /^\s*(?:storyline\s+|story\s+)?([A-Za-z])(?:\b|-)/i.exec(v) : null;
+  return m ? m[1].toUpperCase() : null;
+}
+
 function clock(t: number): string {
   const s = Math.max(0, Math.round(t));
   const h = Math.floor(s / 3600);
@@ -279,7 +285,7 @@ export function StoryMapSection({
                       <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] text-muted-foreground">
                         <span>{length(u.end - u.start)}</span>
                         <span>{ROLE_LABELS[u.role]}</span>
-                        {u.storyline && <span>Story {u.storyline}</span>}
+                        {storyLetter(u.storyline) && <span>Story {storyLetter(u.storyline)}</span>}
                         <Score value={u.standalone} label="Alone" />
                         <Score value={u.strength} label="Strength" />
                         {u.spoiler && <span className="text-red-600 dark:text-red-400">Spoiler</span>}
