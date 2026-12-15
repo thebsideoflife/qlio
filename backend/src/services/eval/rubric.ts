@@ -9,12 +9,12 @@
  */
 import { SPORELABS_SONNET_MODEL, sporelabsChatCompletions } from "../sporelabs";
 
-export const RUBRIC_VERSION = "rubric-1.0.0";
+export const RUBRIC_VERSION = "rubric-1.0.1";
 
 export const RUBRIC_CRITERIA = ["openings", "endings", "story", "selection", "brief_fit"] as const;
 export type RubricCriterion = (typeof RUBRIC_CRITERIA)[number];
 
-export const RUBRIC_SYSTEM = `You are a senior editor reviewing a cut of a long video made for vertical viewing. You get the brief the cut was made to, the story of the source, and each segment of the cut with its dialogue and the lines just before and after it in the source.
+export const RUBRIC_SYSTEM = `You are a senior editor reviewing a cut of a long video made for vertical viewing. You get the brief the cut was made to, the story of the source, and each segment of the cut with its dialogue and the lines just before and after it in the source. Context lines are labelled: "not in the cut" lines are what the viewer never hears; "also in segment N" lines belong to a neighbouring segment and are not repeats.
 
 Score each criterion from 1 to 5, with one sentence of reason:
 
@@ -96,13 +96,19 @@ export function renderCutForReview(segments: RubricInput["segments"], lines: Rev
     const inside = lines.filter((l) => l.end > seg.start + 0.1 && l.start < seg.end - 0.1);
     const before = lines.filter((l) => l.end <= seg.start + 0.1).slice(-2);
     const after = lines.filter((l) => l.start >= seg.end - 0.1).slice(0, 2);
-    for (const l of before) out.push(`  (before) ${l.text}`);
+    // Context that is itself in the cut is labelled, so it isn't read as a repeat
+    const inSegment = (l: ReviewLine) => segments.findIndex((x, j) => j !== i && l.end > x.start + 0.1 && l.start < x.end - 0.1);
+    const label = (l: ReviewLine, side: string) => {
+      const j = inSegment(l);
+      return j >= 0 ? `(${side}, also in segment ${j + 1})` : `(${side}, not in the cut)`;
+    };
+    for (const l of before) out.push(`  ${label(l, "before")} ${l.text}`);
     if (inside.length === 0) out.push("  [no dialogue in this segment]");
     for (const l of inside) {
       const cutOff = l.start < seg.start - 0.1 ? " [starts before the segment]" : l.end > seg.end + 0.1 ? " [runs past the segment]" : "";
       out.push(`  ${l.text}${cutOff}`);
     }
-    for (const l of after) out.push(`  (after) ${l.text}`);
+    for (const l of after) out.push(`  ${label(l, "after")} ${l.text}`);
     out.push("");
   });
   return out.join("\n");

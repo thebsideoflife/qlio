@@ -43,10 +43,12 @@ check("the reviewer sees each segment's lines with context and cut-offs marked",
     { start: 10, end: 12, text: "Nowhere." },
   ];
   const text = renderCutForReview([{ start: 2.5, end: 7, title: "The question" }], lines);
-  assert.ok(text.includes("(before) Where were you?"));
+  assert.ok(text.includes("(before, not in the cut) Where were you?"));
   assert.ok(text.includes("  Out."));
   assert.ok(text.includes("Out where, Tony? [runs past the segment]"));
-  assert.ok(text.includes("(after) Nowhere."));
+  assert.ok(text.includes("(after, not in the cut) Nowhere."));
+  const two = renderCutForReview([{ start: 0, end: 4.5, title: "A" }, { start: 4.5, end: 12, title: "B" }], lines);
+  assert.ok(two.includes("(before, also in segment 1) Out."), "a neighbour's lines are not repeats");
 });
 check("groups compare versions on edited cuts only", () => {
   const base = { assetId: "a", title: "t", source: "snapshot" as const, finishedAt: "", segments: 2 };

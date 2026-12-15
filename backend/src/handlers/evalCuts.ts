@@ -129,7 +129,8 @@ async function deliveredFromEvents(projectId: string): Promise<Omit<DeliveredSna
     finishedAt,
     promptVersion,
     storyMapVersion: null,
-    usedStoryMap: false,
+    // Prompt 1.2.0 is the first that cuts from a Story Map
+    usedStoryMap: /^iq-agent-(1\.(?:[2-9]|\d{2,})|[2-9])/.test(promptVersion),
     usedShots: false,
     brief: null,
     segments: segments.map((s) => ({ start: s.startTime, end: s.endTime, title: s.title })),
