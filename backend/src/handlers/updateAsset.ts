@@ -251,7 +251,7 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
     ...(asset.storyMapError ? { error: asset.storyMapError } : {}),
     updatedAt: asset.storyMapUpdatedAt ?? null,
     map,
-    shots: { status: asset.shotsStatus ?? "none", count: asset.shotCount ?? null, cuts: shots?.cuts ?? [] },
+    shots: { status: asset.shotsStatus ?? "none", count: asset.shotCount ?? null, cuts: shots?.cuts ?? [], loudness: shots?.loudness ?? [] },
   });
 }
 

@@ -12,6 +12,7 @@ import { parseTranscriptJson } from "../utils/transcript-format";
 import { buildStoryMap, StoryMapError } from "../services/story-map/build";
 import { saveStoryMap } from "../services/story-map/store";
 import { STORY_MAP_VERSION } from "../services/story-map/types";
+import { SHOTS_VERSION } from "../services/shots/detect";
 import type { Word } from "../services/story-map/sentences";
 
 const docClient = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -69,7 +70,11 @@ export const handler: Handler<{ assetId: string; force?: boolean }> = async (eve
 
   await setStatus(assetId, { storyMapStatus: "building" }, ["storyMapError"]);
   // Camera cuts sharpen the map's edges; find them alongside (skipped if done)
-  if (process.env.SHOTS_FUNCTION_NAME && asset.shotsStatus !== "ready" && asset.shotsStatus !== "building") {
+  if (
+    process.env.SHOTS_FUNCTION_NAME &&
+    asset.shotsStatus !== "building" &&
+    (asset.shotsStatus !== "ready" || Number(asset.shotsVersion) < SHOTS_VERSION)
+  ) {
     await lambdaClient
       .send(new InvokeCommand({ FunctionName: process.env.SHOTS_FUNCTION_NAME, InvocationType: "Event", Payload: Buffer.from(JSON.stringify({ assetId })) }))
       .catch((err) => console.warn(`[StoryMap] could not start cut detection for ${assetId}:`, err));
