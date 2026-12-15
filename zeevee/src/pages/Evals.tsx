@@ -131,6 +131,8 @@ export default function Evals() {
         </p>
       ) : report.status === "failed" ? (
         <p className="text-sm text-red-600 dark:text-red-400">The evaluation failed: {report.error}</p>
+      ) : report.items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No delivered cuts found. Cuts appear here once the IQ Editor finishes a run.</p>
       ) : (
         <>
           <section className="space-y-3">
