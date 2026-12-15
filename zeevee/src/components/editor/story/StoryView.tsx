@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Plus, Sparkles, X as CloseIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -41,8 +41,17 @@ function clock(t: number): string {
 
 /** Width of an element that may mount later (a callback ref, so it attaches whenever it appears). */
 function useWidth<T extends HTMLElement>() {
-  const [el, setEl] = useState<T | null>(null);
+  const [el, setElState] = useState<T | null>(null);
   const [width, setWidth] = useState(800);
+  // Measure on mount too: ResizeObserver only reports on a rendered frame, which a hidden tab never gets.
+  const setEl = useCallback((node: T | null) => {
+    setElState(node);
+    if (node) {
+      const cs = getComputedStyle(node);
+      const inner = node.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      if (inner > 0) setWidth(Math.max(320, inner));
+    }
+  }, []);
   useEffect(() => {
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => setWidth(Math.max(320, entry.contentRect.width)));
