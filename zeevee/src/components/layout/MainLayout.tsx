@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   LogOut,
   KeyRound,
+  Gauge,
   Search,
   ChevronRight,
   Film,
@@ -223,6 +224,10 @@ export function MainLayout({ children }: MainLayoutProps) {
                 My Account
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => navigate("/evals")}>
+                <Gauge className="mr-2 h-4 w-4" />
+                Pipeline evals
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setIsPasswordOpen(true)}>
                 <KeyRound className="mr-2 h-4 w-4" />
                 Edit API Password

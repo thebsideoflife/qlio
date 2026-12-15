@@ -983,3 +983,70 @@ export const editStoryMap = async (assetId: string, edit: StoryMapEdit): Promise
   const response = await axios.post(`${API_URL}/assets/${assetId}/story-map`, edit, { headers: getAuthHeaders() });
   return response.data.map as StoryMap;
 };
+
+/* ---- Evals: how the pipeline scores on what producers keep ---------------- */
+
+export interface EvalGroup {
+  key: string;
+  n: number;
+  keptRate: number | null;
+  timeAgreement: number | null;
+  medianEdgeMove: number | null;
+  rubricOverall: number | null;
+  rubric: Partial<Record<"openings" | "endings" | "story" | "selection" | "brief_fit", number>>;
+}
+
+export interface EvalItem {
+  projectId: string;
+  assetId: string;
+  title: string;
+  source: "snapshot" | "events";
+  promptVersion: string;
+  usedStoryMap: boolean;
+  finishedAt: string;
+  segments: number;
+  comparison: {
+    delivered: number;
+    current: number;
+    kept: number;
+    dropped: number;
+    added: number;
+    keptRate: number;
+    timeAgreement: number;
+    medianEdgeMove: number;
+    maxEdgeMove: number;
+    untouched: boolean;
+  } | null;
+  rubric?: {
+    overall: number;
+    scores: Record<string, { score: number; reason: string }>;
+    segmentIssues: Array<{ segment: number; issue: string }>;
+    topFix: string;
+  };
+  error?: string;
+}
+
+export interface EvalReport {
+  reportId: string;
+  createdAt: string;
+  finishedAt?: string;
+  status: "running" | "done" | "failed";
+  error?: string;
+  items: EvalItem[];
+  groups: EvalGroup[];
+}
+
+export const listEvalReports = async (): Promise<Array<Pick<EvalReport, "reportId" | "createdAt" | "status" | "groups"> & { items: number }>> => {
+  const response = await axios.get(`${API_URL}/evals`, { headers: getAuthHeaders() });
+  return response.data.reports;
+};
+
+export const getEvalReport = async (reportId: string): Promise<EvalReport> => {
+  const response = await axios.get(`${API_URL}/evals/${reportId}`, { headers: getAuthHeaders() });
+  return response.data;
+};
+
+export const startEval = async (opts: { rubric: boolean }): Promise<string> => {
+  const response = await axios.post(`${API_URL}/evals`, opts, { headers: getAuthHeaders() });
+  return response.data.reportId;
+};
