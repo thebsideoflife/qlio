@@ -55,8 +55,17 @@ export default {
   				900: '#762C14',
   				950: '#401407'
   			},
-  			// The gold of the logo's screen
-  			gold: 'hsl(var(--gold))'
+  			// The gold of the logo's screen: the timeline's colour
+  			gold: {
+  				DEFAULT: 'hsl(var(--gold))',
+  				200: '#F6DDB0',
+  				300: '#F1C47C',
+  				400: '#ECBC6C',
+  				500: '#D9A458',
+  				600: '#BC8640',
+  				700: '#9C6B2E',
+  				800: '#6E4A20'
+  			}
   		},
   		borderRadius: {
   			lg: 'var(--radius)',

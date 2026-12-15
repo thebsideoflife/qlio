@@ -73,7 +73,7 @@ export function TimelineOverview({
           key={s.id}
           className={cn(
             "absolute top-[3px] bottom-[3px] rounded-[1px] pointer-events-none",
-            s.selected ? "bg-brand-400" : "bg-brand-600/70",
+            s.selected ? "bg-gold-400" : "bg-gold-600/75",
           )}
           style={{
             left: `${s.from * 100}%`,

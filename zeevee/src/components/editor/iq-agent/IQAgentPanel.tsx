@@ -246,7 +246,7 @@ export function IQAgentPanel({
             <Button
               onClick={startRun}
               disabled={!inputs || busy}
-              className="w-full h-11 bg-brand-500 hover:bg-brand-400 text-[#1A0E08] shadow-lg font-semibold text-sm"
+              className="w-full h-11 border border-brand-500 bg-transparent text-brand-700 dark:text-brand-300 hover:bg-brand-500/10 dark:hover:bg-brand-500/15 font-semibold text-sm"
             >
               {busy ? (
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />

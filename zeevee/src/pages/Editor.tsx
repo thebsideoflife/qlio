@@ -1468,7 +1468,7 @@ function TranscriptPanel({
                 className={cn(
                   "flex items-center gap-1.5 px-2 py-1 rounded-md font-semibold transition-colors",
                   editMode
-                    ? "bg-brand-600 text-white"
+                    ? "border border-brand-500 bg-brand-500/10 text-brand-700 dark:text-brand-300"
                     : "hover:bg-muted"
                 )}
               >
@@ -1613,7 +1613,7 @@ function TranscriptPanel({
                         className={cn(
                           "rounded px-0.5 outline-none",
                           !editMode && "cursor-pointer hover:bg-brand-500/20",
-                          !editMode && isActive && "bg-brand-600 text-white",
+                          !editMode && isActive && "bg-brand-500/25 text-foreground",
                           editMode && "cursor-text border-b border-dashed border-brand-400 focus:border-solid focus:border-brand-500 focus:bg-brand-500/10",
                           editMode && word.key === selectedKey && "border-solid border-brand-500 bg-brand-500/10",
                           !editMode &&
