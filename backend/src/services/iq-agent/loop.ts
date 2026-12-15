@@ -64,6 +64,7 @@ import {
 } from "./thread";
 import { loadStoryMap } from "../story-map/store";
 import { loadShots } from "../shots/store";
+import { saveDelivered } from "../eval/snapshot";
 import { renderScriptBlock, renderStoryMapBlock } from "../story-map/agent";
 import type { StoryMap } from "../story-map/types";
 import { TOOL_SCHEMAS, toolLabel } from "./tools";
@@ -750,6 +751,24 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
       });
 
       await setStage("finished");
+      // The eval set: agent events expire, so keep what was delivered
+      if (BUCKET_NAME) {
+        await saveDelivered(BUCKET_NAME, {
+          projectId,
+          assetId: project.facts.assetId,
+          runId,
+          finishedAt: new Date().toISOString(),
+          promptVersion: PROMPT_VERSION,
+          storyMapVersion: storyMap?.model ?? null,
+          usedStoryMap: Boolean(storyMap),
+          usedShots: shotCuts.length > 0,
+          brief: brief ?? null,
+          segments: ctx.segments.map((sg) => ({ start: sg.startTime, end: sg.endTime, title: sg.title })),
+          summary: finishOutcome.summary,
+          iterations: run.iterations,
+          cost: ctx.cost,
+        }).catch((err) => console.warn("[IQAgent] Could not save the delivered cut for evals:", err));
+      }
       await emit({
         type: "run.completed",
         summary: finishOutcome.summary,
