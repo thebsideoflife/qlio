@@ -21,9 +21,12 @@ import {
   type Sentence,
   type Word,
 } from "./sentences";
+import { isVerbatim } from "./quotes";
 import {
   MOMENT_KINDS,
   STORY_MAP_VERSION,
+  UNIT_CONTRIBUTIONS,
+  type UnitContribution,
   UNIT_FEELS,
   UNIT_ROLES,
   type MomentKind,
@@ -203,6 +206,18 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
       needsVisual: u.needsVisual === true,
       feel: (UNIT_FEELS as readonly string[]).includes(String(u.feel)) ? (u.feel as UnitFeel) : "low_key",
       notes: strOrNull(u.notes, 300),
+      contribution: (UNIT_CONTRIBUTIONS as readonly string[]).includes(String(u.contribution)) ? (u.contribution as UnitContribution) : null,
+      endsOn: u.endsOn === "unresolved" || u.endsOn === "resolved" ? u.endsOn : null,
+      endsWith: strOrNull(u.endsWith, 160),
+      cutBefore: (Array.isArray(u.cutBefore) ? (u.cutBefore as Record<string, unknown>[]) : [])
+        .map((c) => ({ sentence: sentenceOrNull(c?.sentence, d.a, d.b), why: str(c?.why, 160) }))
+        .filter((c): c is { sentence: string; why: string } => c.sentence !== null && c.sentence !== sentences[d.a].id)
+        .slice(0, 5),
+      quotes: (Array.isArray(u.quotes) ? (u.quotes as Record<string, unknown>[]) : [])
+        .map((q) => ({ sentence: sentenceOrNull(q?.sentence, d.a, d.b), text: str(q?.text, 120).replace(/^["“]|["”]$/g, "").trim() }))
+        .filter((q): q is { sentence: string; text: string } => q.sentence !== null && !!q.text && isVerbatim(q.text, byId.get(q.sentence)!.text))
+        .slice(0, 3),
+      opener: u.opener === "strong" || u.opener === "weak" ? u.opener : null,
       start: i === 0 ? Math.min(start, first.start) : start,
       end,
       outerStart: Math.max(0, outerStart),
@@ -218,13 +233,15 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
       const id = sentenceOrNull(m?.sentence);
       if (!id) return null;
       const kind = (MOMENT_KINDS as readonly string[]).includes(String(m.kind)) ? (m.kind as MomentKind) : "quote";
-      return { sentence: id, kind, why: str(m.why, 200), time: byId.get(id)!.start };
+      return { sentence: id, kind, why: str(m.why, 200), time: byId.get(id)!.start, ...(m.storyPoint === true ? { storyPoint: true } : {}) };
     })
     .filter((m): m is NonNullable<typeof m> => m !== null)
     .sort((x, y) => x.time - y.time);
   const keptMoments = capHighlights(moments, src.duration);
 
   const ending = raw.ending && typeof raw.ending === "object" ? (raw.ending as Record<string, unknown>) : null;
+  const kl = raw.keepLevel && typeof raw.keepLevel === "object" ? (raw.keepLevel as Record<string, unknown>) : null;
+  const keepLevel = kl && Number.isInteger(kl.level) && (kl.level as number) >= 1 && (kl.level as number) <= 5 ? { level: kl.level as number, why: str(kl.why, 300) } : null;
 
   return {
     version: STORY_MAP_VERSION,
@@ -247,6 +264,7 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
     acts: spansFrom(raw.acts, "label", units, sentences),
     chapters: spansFrom(raw.chapters, "title", units, sentences),
     moments: keptMoments,
+    keepLevel,
     units,
     sentences,
     dialogueCoverage: dialogueCoverageOf(sentences, src.duration),
@@ -261,7 +279,8 @@ export function normalizeStoryMap(raw: Record<string, unknown>, src: StoryMapSou
  * later moments instead of only its first act. Output is in time order.
  */
 export function capHighlights<M extends { kind: string; time: number }>(moments: M[], duration: number, max = MAX_HIGHLIGHTS): M[] {
-  const others = moments.filter((m) => m.kind !== "death");
+  const always = (m: M) => m.kind === "death" || (m as { storyPoint?: boolean }).storyPoint === true;
+  const others = moments.filter((m) => !always(m));
   if (others.length <= max) return moments;
   const slices = Math.min(max, others.length);
   const span = Math.max(duration, others[others.length - 1].time + 1e-6);
@@ -278,7 +297,7 @@ export function capHighlights<M extends { kind: string; time: number }>(moments:
     }
     if (!added) break;
   }
-  return moments.filter((m) => m.kind === "death" || keep.has(m));
+  return moments.filter((m) => always(m) || keep.has(m));
 }
 
 /**

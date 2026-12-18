@@ -38,6 +38,12 @@ export function applyStoryMapEdit(map: StoryMap, edit: StoryMapEdit): StoryMap |
       spoiler: u.spoiler || next.spoiler,
       needsVisual: u.needsVisual || next.needsVisual,
       notes: [u.notes, next.notes].filter(Boolean).join(" ") || null,
+      contribution: bestContribution(u.contribution, next.contribution),
+      endsOn: next.endsOn,
+      endsWith: next.endsWith,
+      // The old seam is no longer a unit edge, but a cliffhanger there is still a place to end a scene
+      cutBefore: [...(u.cutBefore ?? []), ...(u.endsOn === "unresolved" ? [{ sentence: next.first, why: u.endsWith ?? "left unresolved" }] : []), ...(next.cutBefore ?? [])],
+      quotes: [...(u.quotes ?? []), ...(next.quotes ?? [])],
     });
   } else if (edit.action === "split") {
     const at = map.sentences.find((s) => s.id === String(edit.at ?? "").toUpperCase());
@@ -52,8 +58,9 @@ export function applyStoryMapEdit(map: StoryMap, edit: StoryMapEdit): StoryMap |
     units.splice(
       i,
       1,
-      { ...units[i], last: before, hook: inFirst(u.hook), payoff: inFirst(u.payoff) },
-      { ...units[i], first: at.id, title: `${u.title} (cont.)`, hook: inSecond(u.hook), payoff: inSecond(u.payoff) },
+      // cutBefore and quotes are filtered to each half by normalizeStoryMap
+      { ...units[i], last: before, hook: inFirst(u.hook), payoff: inFirst(u.payoff), endsOn: null, endsWith: null },
+      { ...units[i], first: at.id, title: `${u.title} (cont.)`, hook: inSecond(u.hook), payoff: inSecond(u.payoff), opener: null },
     );
   } else if (edit.action === "edit") {
     if (typeof edit.title === "string" && edit.title.trim()) units[i].title = edit.title.trim().slice(0, 80);
@@ -72,4 +79,11 @@ export function applyStoryMapEdit(map: StoryMap, edit: StoryMapEdit): StoryMap |
     map.model,
   );
   return { ...next, createdAt: map.createdAt, repairs: map.repairs, editedAt: new Date().toISOString() };
+}
+
+const CONTRIBUTION_RANK = ["core", "supporting", "connective", "detour", "plumbing"];
+function bestContribution<T extends string | null>(a: T, b: T): T {
+  if (!a) return b;
+  if (!b) return a;
+  return CONTRIBUTION_RANK.indexOf(a) <= CONTRIBUTION_RANK.indexOf(b) ? a : b;
 }

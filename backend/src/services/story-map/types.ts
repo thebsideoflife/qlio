@@ -6,7 +6,7 @@
 import type { EdgeQuality, Sentence } from "./sentences";
 
 /** Bump when the shape or the prompt changes enough to rebuild old maps. */
-export const STORY_MAP_VERSION = 3;
+export const STORY_MAP_VERSION = 4;
 
 export type UnitRole =
   | "cold_open"
@@ -28,6 +28,10 @@ export const UNIT_ROLES: UnitRole[] = [
 
 export const MOMENT_KINDS = ["hook", "quote", "reveal", "laugh", "cliffhanger", "emotional", "death"] as const;
 export type MomentKind = (typeof MOMENT_KINDS)[number];
+
+/** What a unit does for the story; decides what goes first at a keep level. */
+export const UNIT_CONTRIBUTIONS = ["core", "supporting", "connective", "detour", "plumbing"] as const;
+export type UnitContribution = (typeof UNIT_CONTRIBUTIONS)[number];
 
 /** How a unit plays to a viewer: drives its colour in the Story view. */
 export const UNIT_FEELS = ["warm", "funny", "tense", "provocative", "dark", "low_key"] as const;
@@ -69,6 +73,18 @@ export interface StoryUnit {
   needsVisual: boolean;
   feel: UnitFeel;
   notes: string | null;
+  /** What it does for the story (null on maps before v4). */
+  contribution: UnitContribution | null;
+  /** How the unit ends: something left open, or it lands. */
+  endsOn: "unresolved" | "resolved" | null;
+  /** What is left hanging, or how it lands. */
+  endsWith: string | null;
+  /** Sentences a scene can end right before: the answer, the reveal, the name about to land. */
+  cutBefore: Array<{ sentence: string; why: string }>;
+  /** Lines worth a title: verbatim runs of words from one sentence. */
+  quotes: Array<{ sentence: string; text: string }>;
+  /** Whether its first line is one a scene can open on. */
+  opener: "strong" | "weak" | null;
   /** Speech with a little air before and after: where a cut of this unit goes. */
   start: number;
   end: number;
@@ -96,7 +112,10 @@ export interface StoryMap {
   /** Large movements and named stretches, each starting at a unit (both tile the source). */
   acts: StorySpan[];
   chapters: StorySpan[];
-  moments: Array<{ sentence: string; kind: MomentKind; why: string; time: number }>;
+  /** storyPoint: the story can't be followed without it; a cut keeps it or says why not. */
+  moments: Array<{ sentence: string; kind: MomentKind; why: string; time: number; storyPoint?: boolean }>;
+  /** How much of this title a microseries should keep (1 Everything … 5 Re-author), and why. */
+  keepLevel: { level: number; why: string } | null;
   units: StoryUnit[];
   sentences: Sentence[];
   /** Share of the source covered by speech (0–1). Low: the story is mostly visual. */

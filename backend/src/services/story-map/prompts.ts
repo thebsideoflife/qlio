@@ -2,9 +2,9 @@
  * Story Map prompts. Kept in code as first-class artifacts, versioned with
  * STORY_MAP_PROMPT_VERSION and stamped on every map.
  */
-import { MOMENT_KINDS, UNIT_FEELS, UNIT_ROLES } from "./types";
+import { MOMENT_KINDS, UNIT_CONTRIBUTIONS, UNIT_FEELS, UNIT_ROLES } from "./types";
 
-export const STORY_MAP_PROMPT_VERSION = "story-map-1.2.0";
+export const STORY_MAP_PROMPT_VERSION = "story-map-1.3.0";
 
 const UNIT_DEFINITION = `## What a story unit is
 
@@ -46,6 +46,8 @@ For each unit give only its first and last sentence ids and a title: five words 
 
 Also give the big picture: a logline, the kind of video, its tone, the characters (as the dialogue names them), the storylines ("A" is the main one), and how it ends.
 
+Judge how much padding the video has, as keepLevel (1–5): how much a viewer would lose if it were re-cut as a microseries. 1: tightly written, almost nothing can go (most classic TV drama, auteur films). 2: slow entrances, walks and transitions can go (classic features, procedurals). 3: whole side plots could go (serial soaps, ensemble dramas). 4: lots of repetition and filler (most reality TV). 5: built to fill airtime, only the main arc matters. Judge this video, not its genre.
+
 Mark the structure, by the sentence where each part starts:
 - acts: the large movements (Act 1, Act 2, Act 3 for a film or a drama; for sports, the periods or innings; for talk and documentary, the major parts). Two to five of them.
 - chapters: the named stretches a viewer would recognise, with a short title of five words or fewer and one sentence of summary. In a mystery where a character goes by several names, each name can be a chapter; in a game, a run of play; in a documentary, each case or topic. Usually three to eight.
@@ -70,8 +72,13 @@ ${UNIT_DEFINITION}
 - needsVisual: true if the dialogue alone doesn't carry it (action, a montage, a reaction that matters)
 - feel: how it plays to a viewer, one of ${UNIT_FEELS.join(", ")}: warm (charm, romance, affection), funny, tense (danger, suspense, conflict), provocative (a shock, a twist, a revelation that unsettles), dark (death, grief, menace), low_key (setup, exposition, transition)
 - notes: anything an editor must know (for example, that it opens on a line that depends on the previous unit), or null
+- contribution: what it does for the story, one of ${UNIT_CONTRIBUTIONS.join(", ")}. core: the main story can't be followed without it. supporting: it deepens a character or a storyline that pays off. connective: travel, entrances, exits, transitions, repeated information. detour: a side plot or gag that sets nothing up. plumbing: credits, recaps, previews, ad bumpers. Judge by what it sets up, pays off or changes, never by its energy: a quiet unit can be core (the clue, the theft, the love scene).
+- endsOn: "unresolved" if the unit ends with something left open (a question unanswered, a threat hanging, a reveal about to land, a situation in motion), "resolved" if it lands. Don't invent tension the scene doesn't have. endsWith: a few words on what is left open, or how it lands.
+- cutBefore: the sentences in this unit a scene could end right before, because the next line is the answer, the reveal, the name, the reply everyone is waiting for. Cut right before the answer, not after it. Each with a short why. Usually zero to three per unit; only real ones.
+- quotes: up to three lines worth a scene title: a question, an accusation, a threat, a reveal, a striking line. Each is the sentence id and the exact words, copied character for character from that sentence (a run of words from it is fine; no rewording). Not filler, not greetings.
+- opener: "strong" if the unit's first line is one a viewer can enter on and is hooked by (a question, an accusation, a demand, a reveal, a name), "weak" if it opens on a greeting, filler, logistics or a line that depends on what came before.
 
-Also list the moments in these units anyone cutting this video should know: hooks, quotable lines, reveals, laughs, cliffhangers, and every death (kind "death").
+Also list the moments in these units anyone cutting this video should know: hooks, quotable lines, reveals, laughs, cliffhangers, and every death (kind "death"). Mark storyPoint true on the few moments the story can't be followed without: a clue, a reveal, a turn, a death that changes things. Roughly one every five minutes, not more.
 
 Call submit_unit_details once, with every unit you were given.`;
 
@@ -123,6 +130,11 @@ export const STORY_STRUCTURE_TOOL = {
           properties: { label: { type: "string" }, first: { type: "string", description: "Sentence id where it starts" } },
         },
       },
+      keepLevel: {
+        type: "object",
+        required: ["level", "why"],
+        properties: { level: { type: "integer", minimum: 1, maximum: 5 }, why: { type: "string" } },
+      },
       chapters: {
         type: "array",
         items: {
@@ -150,7 +162,7 @@ export const STORY_DETAIL_TOOL = {
         type: "array",
         items: {
           type: "object",
-          required: ["id", "summary", "who", "role", "standalone", "strength", "spoiler", "needsVisual", "feel"],
+          required: ["id", "summary", "who", "role", "standalone", "strength", "spoiler", "needsVisual", "feel", "contribution", "endsOn", "cutBefore", "quotes", "opener"],
           properties: {
             id: { type: "string", description: "The unit id you were given, e.g. U7" },
             summary: { type: "string" },
@@ -166,6 +178,18 @@ export const STORY_DETAIL_TOOL = {
             needsVisual: { type: "boolean" },
             feel: { type: "string", enum: UNIT_FEELS },
             notes: { type: ["string", "null"] },
+            contribution: { type: "string", enum: UNIT_CONTRIBUTIONS },
+            endsOn: { type: "string", enum: ["unresolved", "resolved"] },
+            endsWith: { type: "string" },
+            cutBefore: {
+              type: "array",
+              items: { type: "object", required: ["sentence", "why"], properties: { sentence: { type: "string" }, why: { type: "string" } } },
+            },
+            quotes: {
+              type: "array",
+              items: { type: "object", required: ["sentence", "text"], properties: { sentence: { type: "string" }, text: { type: "string" } } },
+            },
+            opener: { type: "string", enum: ["strong", "weak"] },
           },
         },
       },
@@ -178,6 +202,7 @@ export const STORY_DETAIL_TOOL = {
             sentence: { type: "string" },
             kind: { type: "string", enum: MOMENT_KINDS },
             why: { type: "string" },
+            storyPoint: { type: "boolean" },
           },
         },
       },
