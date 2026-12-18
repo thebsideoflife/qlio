@@ -333,7 +333,7 @@ export default function Runbooks() {
                   <SettingsSummary s={version.settings} />
                 </section>
                 <section className="rounded-xl border border-border p-6">
-                  <MarkdownText className="max-w-3xl">{version.body || "_No text of its own._"}</MarkdownText>
+                  <MarkdownText className="max-w-3xl [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:mt-6 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:font-semibold">{version.body || "_No text of its own._"}</MarkdownText>
                 </section>
               </>
             )}

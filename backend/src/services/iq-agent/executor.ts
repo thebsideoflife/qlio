@@ -490,9 +490,18 @@ function execEdit(
       spanErrors.push(`${op.op} ${op.segmentId ?? ""}: ${span.error}`);
       continue;
     }
-    if (span.cleanStart) cleanEdges.push(span.start);
-    if (span.cleanEnd) cleanEdges.push(span.end);
-    ops.push({ ...op, start: span.start, end: span.end });
+    // A lone from_sentence or to_sentence moves one edge of an existing segment and keeps the other
+    if (op.op === "add" && !(span.sets.start && span.sets.end)) {
+      spanErrors.push(`add: give both from_sentence and to_sentence (or units); one alone only moves an edge of an existing segment.`);
+      continue;
+    }
+    if (span.sets.start && span.cleanStart) cleanEdges.push(span.start);
+    if (span.sets.end && span.cleanEnd) cleanEdges.push(span.end);
+    ops.push({
+      ...op,
+      ...(span.sets.start ? { start: span.start } : {}),
+      ...(span.sets.end ? { end: span.end } : {}),
+    });
   }
   if (ops.length === 0) {
     return {
@@ -652,12 +661,13 @@ function renderPlan(plan: CutPlan, map: StoryMap): string {
   const text = (id: string | null) => (id ? map.sentences.find((s) => s.id === id)?.text ?? "" : "");
   const lines = [
     `THE PLANNED CUT (${plan.levelName}: keep ${Math.round(plan.range[0] * 100)}–${Math.round(plan.range[1] * 100)}%; kept ${Math.round(plan.retained * 100)}%, ${fmt(plan.keptSeconds)} of ${fmt(plan.sourceDuration)})`,
+    "Times are shown as clock time = seconds. Tools take seconds (or sentence and unit ids, which are better).",
     `Breaks right before an answer: ${plan.hookCoverage.onHook}/${plan.hookCoverage.breaks}; on unresolved tension: ${plan.hookCoverage.unresolved}/${plan.hookCoverage.breaks}. Story points kept: ${plan.storyPoints.kept}/${plan.storyPoints.total}. Scene 1's first hook: ${plan.firstHookSec === null ? "none found" : `${plan.firstHookSec.toFixed(0)} s in`}.`,
     "",
   ];
   plan.scenes.forEach((s, i) => {
     lines.push(
-      `${String(i + 1).padStart(2, "0")}. ${s.title}  [${fmtTimecode(s.start)}–${fmtTimecode(s.end)}, ${fmt(s.end - s.start)}] units ${s.units.join(",")}`,
+      `${String(i + 1).padStart(2, "0")}. ${s.title}  [${fmtTimecode(s.start)}–${fmtTimecode(s.end)} = ${s.start.toFixed(1)}–${s.end.toFixed(1)} s, ${fmt(s.end - s.start)}] ${s.units.join(",")}`,
       `    opens ${s.opening ?? "—"}: "${text(s.opening).slice(0, 90)}"${s.leadInReason ? ` (lead-in: ${s.leadInReason})` : ""}`,
       `    ends ${s.closing ?? "—"}: "${text(s.closing).slice(0, 90)}" → ${s.endsOn}${s.endsWhy ? `: ${s.endsWhy}` : ""}`,
       ...(s.flags.length ? [`    flags: ${s.flags.join("; ")}`] : []),

@@ -112,6 +112,8 @@ export interface ResolvedSpan {
   cleanStart: boolean;
   cleanEnd: boolean;
   label: string;
+  /** Which edges the request named. A lone from_sentence moves only the start; a lone to_sentence only the end. */
+  sets: { start: boolean; end: boolean };
 }
 
 export function hasSpanRequest(op: SpanRequest): boolean {
@@ -125,6 +127,7 @@ export function resolveSpan(map: StoryMap, op: SpanRequest, cuts: number[] = [])
   let a: number;
   let b: number;
   let label: string;
+  let sets = { start: true, end: true };
 
   if (Array.isArray(op.units) && op.units.length > 0) {
     const ids = op.units.map((u) => String(u).trim().toUpperCase());
@@ -147,6 +150,7 @@ export function resolveSpan(map: StoryMap, op: SpanRequest, cuts: number[] = [])
     if (op.to_sentence != null && to === undefined) return { error: `No sentence ${String(op.to_sentence)} in the script` };
     a = from ?? to!;
     b = to ?? from!;
+    sets = { start: from !== undefined, end: to !== undefined };
     if (b < a) return { error: `to_sentence ${String(op.to_sentence)} comes before from_sentence ${String(op.from_sentence)}` };
     label = `${sentences[a].id}–${sentences[b].id}`;
   }
@@ -164,5 +168,6 @@ export function resolveSpan(map: StoryMap, op: SpanRequest, cuts: number[] = [])
     cleanStart: cutIn !== null || !prev || edgeQualityAfter(prev) === "clean",
     cleanEnd: cutOut !== null || edgeQualityAfter(last) === "clean",
     label,
+    sets,
   };
 }

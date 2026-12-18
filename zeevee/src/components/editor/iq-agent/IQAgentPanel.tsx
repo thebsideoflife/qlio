@@ -104,7 +104,8 @@ export function IQAgentPanel({
   // Follow the tail unless the producer has scrolled up to read something.
   useLayoutEffect(() => {
     const node = scrollRef.current;
-    if (!node || !pinnedToBottomRef.current) return;
+    // Before a thread exists the panel reads from the top: the story comes first
+    if (!node || !pinnedToBottomRef.current || agent.events.length === 0) return;
     node.scrollTop = node.scrollHeight;
   }, [agent.events.length, agent.isRunning]);
 

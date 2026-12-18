@@ -225,4 +225,12 @@ check("capped highlights are spread over the whole runtime, not just the start",
   const few = [{ kind: "quote", time: 1 }];
   assert.equal(capHighlights(few, 100, 24), few, "under the cap: untouched");
 });
+check("a lone to_sentence or from_sentence names only that edge", () => {
+  const m = normalizeStoryMap({ units: [{ first: "S1", last: "S5", title: "All" }] }, src, sentences, "m");
+  const end = resolveSpan(m, { to_sentence: "S3" });
+  assert.ok(!("error" in end));
+  if (!("error" in end)) assert.deepEqual(end.sets, { start: false, end: true });
+  const both = resolveSpan(m, { from_sentence: "S2", to_sentence: "S3" });
+  if (!("error" in both)) assert.deepEqual(both.sets, { start: true, end: true });
+});
 console.log(`story-map: ${checks} checks passed`);
