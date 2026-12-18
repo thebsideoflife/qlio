@@ -136,6 +136,7 @@ check("most breaks land right before an answer", () => {
 check("titles are verbatim quotes from their scene, never reused", () => {
   const quoted = plan.scenes.filter((s) => s.quoted);
   assert.ok(quoted.length >= plan.scenes.length - 2);
+  assert.ok(quoted.every((s) => !/\.["”]$/.test(s.title)), "no trailing full stop");
   const keys = new Set(quoted.map((s) => s.title.toLowerCase()));
   assert.equal(keys.size, quoted.length);
 });

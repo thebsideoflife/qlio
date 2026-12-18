@@ -567,7 +567,8 @@ function assignTitles(
       if (cutBefore.has(i) || storyPointIdx.has(i)) score += 2;
       if (words >= 3 && words <= 8) score += 1;
       if (/\?$/.test(q.text.trim())) score += 0.5;
-      options.push({ text: q.text.trim().replace(/[,;:]$/, ""), score, i });
+      // A title keeps ? and ! but drops a trailing full stop or comma
+      options.push({ text: q.text.trim().replace(/[.,;:…]+$/, ""), score, i });
     }
     options.sort((a, b) => b.score - a.score || a.i - b.i);
     const pick = options.find((o) => !used.has(quoteWords(o.text).join(" ")));
