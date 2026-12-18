@@ -11,7 +11,7 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3
 import { identifyTitle, matchIdentified, searchPosters, tmdbGet } from "../posterArt";
 
 const s3 = new S3Client({});
-const CAST_VERSION = 2;
+const CAST_VERSION = 3;
 const UA = "Qlio/1.0 (https://qlio.ai; story analytics)";
 
 export interface CastMember {
@@ -44,7 +44,10 @@ interface TmdbCast {
   roles?: Array<{ character?: string }>;
 }
 
-const STOP = new Set(["mr", "mrs", "ms", "miss", "dr", "the", "and", "of", "de", "von", "van", "jr", "sr", "himself", "herself", "voice", "uncredited"]);
+const STOP = new Set([
+  "mr", "mrs", "ms", "miss", "dr", "the", "and", "of", "de", "von", "van", "jr", "sr", "himself", "herself", "voice", "uncredited",
+  "inspector", "detective", "officer", "captain", "agent", "sergeant", "doctor", "professor", "lieutenant", "sir", "lady", "lord", "king", "queen", "uncle", "aunt",
+]);
 function tokens(s: string): string[] {
   return s
     .toLowerCase()
@@ -55,15 +58,24 @@ function tokens(s: string): string[] {
     .filter((t) => t.length >= 3 && !STOP.has(t));
 }
 
-/** The credit whose character name shares the most words with ours; top billing breaks ties. */
+/**
+ * The credit whose character name shares the most words with ours; top billing
+ * breaks ties. A shared surname alone doesn't count when the first names
+ * differ: "Charles Lampert" is not "Regina 'Reggie' Lampert". Each of our
+ * aliases ("Peter Joshua / Adam Canfield") must match on its first name.
+ */
 export function matchCredit(character: string, cast: TmdbCast[]): TmdbCast | null {
-  const want = tokens(character);
-  if (!want.length) return null;
+  const aliases = character.split("/").map((a) => tokens(a)).filter((t) => t.length > 0);
+  if (!aliases.length) return null;
   let best: { c: TmdbCast; score: number } | null = null;
   for (const c of cast) {
     const names = [c.character ?? "", ...(c.roles ?? []).map((r) => r.character ?? "")].join(" / ");
     const have = new Set(tokens(names));
-    const score = want.filter((t) => have.has(t)).length;
+    let score = 0;
+    for (const want of aliases) {
+      if (!have.has(want[0])) continue; // the first name must be there
+      score = Math.max(score, want.filter((t) => have.has(t)).length);
+    }
     if (score === 0) continue;
     if (!best || score > best.score || (score === best.score && (c.order ?? 999) < (best.c.order ?? 999))) best = { c, score };
   }
@@ -82,11 +94,14 @@ async function wikiViews(name: string, filmTitle: string | null): Promise<number
       headers: { "User-Agent": UA, accept: "application/json" },
       signal: AbortSignal.timeout(5000),
     });
+    if (sum.status === 404) return 0; // a credited performer with no article: not famous
     if (!sum.ok) return null;
     const page = (await sum.json()) as { type?: string; titles?: { canonical?: string; normalized?: string } };
     if (page.type === "disambiguation" || !page.titles?.canonical) return null;
     // A name that redirects to the film's own article counts as 0 (runbook)
-    if (filmTitle && page.titles.normalized?.toLowerCase() === filmTitle.toLowerCase()) return 0;
+    const landed = (page.titles.normalized ?? page.titles.canonical.replace(/_/g, " ")).toLowerCase();
+    if (filmTitle && landed.startsWith(filmTitle.toLowerCase())) return 0;
+    if (landed !== name.toLowerCase() && !landed.includes(name.toLowerCase().split(" ").pop() ?? "")) return 0;
     const now = new Date();
     const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)); // last day of the previous month
     const start = new Date(Date.UTC(end.getUTCFullYear() - 1, end.getUTCMonth() + 1, 1));

@@ -21,6 +21,10 @@ check("characters match their credit by shared name words", () => {
   assert.equal(matchCredit("Hamilton Bartholomew", cast)?.name, "Walter Matthau");
   assert.equal(matchCredit("Sylvie", cast)?.name, "Dominique Minot");
 });
+check("a shared surname with a different first name is not a match", () => {
+  assert.equal(matchCredit("Charles Lampert / Charles Voss", cast), null);
+  assert.equal(matchCredit("Inspector Grandpierre", [{ name: "Jacques Marin", character: "Inspector Edouard Grandpierre", order: 4 }])?.name, "Jacques Marin");
+});
 check("a character nobody is credited as stays unmatched", () => {
   assert.equal(matchCredit("Jean-Louis", cast), null);
   assert.equal(matchCredit("Mr.", cast), null);
