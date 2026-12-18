@@ -3,7 +3,7 @@
  * tested: pulse curves on a common grid, character lanes, what the current cut
  * covers, and turning a dragged range into a well-formed segment.
  */
-import type { StoryMap, StoryUnit } from "@/services/api";
+import type { CastMember, StoryMap, StoryUnit } from "@/services/api";
 
 export interface Curve {
   /** One value per bin, 0–1. */
@@ -95,7 +95,20 @@ export interface CharacterLane {
   mentions: number[];
   /** Share of the runtime they are in (0–1). */
   presence: number;
+  /** The character index, 0–100: importance, screen time and fame blended. */
+  index: number;
+  /** Its inputs, each 0–100 (fame null when we don't know who plays them). */
+  importance: number;
+  screen: number;
+  fame: number | null;
+  performer: string | null;
+  views: number | null;
 }
+
+/** How the character index is blended. Without a known performer, fame's share goes to the other two. */
+export const CHARACTER_INDEX_WEIGHTS = { importance: 0.4, screen: 0.35, fame: 0.25 } as const;
+
+const CONTRIBUTION_WEIGHT: Record<string, number> = { core: 1, supporting: 0.6, connective: 0.3, detour: 0.2, plumbing: 0 };
 
 const STOP = new Set(["the", "mr", "mrs", "ms", "dr", "miss", "uncle", "aunt", "agent", "detective", "officer"]);
 
@@ -112,19 +125,79 @@ function mentionsKey(text: string, key: string): boolean {
 }
 
 /** The characters with the most screen presence, with where they appear and are named. */
-export function characterLanes(map: StoryMap, limit = 8): CharacterLane[] {
-  const lanes = map.characters.map((c) => {
+/**
+ * One lane per character, ranked by the character index:
+ * - importance: how much of the story that matters they carry (units weighted
+ *   by what they contribute, core most) and the share of story points they're in
+ * - screen time: share of the runtime they're in
+ * - fame: the performer's fame index (Wikipedia views, runbook scale)
+ * Importance and screen time are rescaled so the top character is 100.
+ */
+export function characterLanes(map: StoryMap, limit = 8, cast?: CastMember[] | null): CharacterLane[] {
+  const sentenceIdx = new Map(map.sentences.map((s, i) => [s.id, i]));
+  const unitOfSentence = (id: string) => {
+    const i = sentenceIdx.get(id);
+    if (i === undefined) return undefined;
+    return map.units.find((u) => (sentenceIdx.get(u.first) ?? 0) <= i && i <= (sentenceIdx.get(u.last) ?? -1));
+  };
+  const storyPointUnits = map.moments.filter((m) => m.storyPoint).map((m) => unitOfSentence(m.sentence)?.id).filter(Boolean) as string[];
+  const weightOf = (u: StoryUnit) => CONTRIBUTION_WEIGHT[u.contribution ?? ""] ?? 0.6;
+  const totalWeighted = map.units.reduce((s, u) => s + (u.outerEnd - u.outerStart) * weightOf(u), 0) || 1;
+
+  const raw = map.characters.map((c) => {
     const keys = nameKeys(c.name);
     const inUnit = (u: StoryUnit) => u.who.some((w) => keys.some((k) => mentionsKey(w, k) || w.toLowerCase() === k));
-    const spans = map.units.filter(inUnit).map((u) => ({ start: u.outerStart, end: u.outerEnd, unit: u.id }));
+    const units = map.units.filter(inUnit);
+    const spans = units.map((u) => ({ start: u.outerStart, end: u.outerEnd, unit: u.id }));
     const mentions = map.sentences.filter((s) => keys.some((k) => mentionsKey(s.text, k))).map((s) => s.start);
     const time = spans.reduce((sum, s) => sum + (s.end - s.start), 0);
-    return { name: c.name, description: c.description, spans, mentions, presence: map.duration > 0 ? time / map.duration : 0 };
+    const weighted = units.reduce((s, u) => s + (u.outerEnd - u.outerStart) * weightOf(u), 0) / totalWeighted;
+    const inIds = new Set(units.map((u) => u.id));
+    const points = storyPointUnits.length ? storyPointUnits.filter((id) => inIds.has(id)).length / storyPointUnits.length : null;
+    const member = cast?.find((m) => m.character === c.name);
+    return {
+      name: c.name,
+      description: c.description,
+      spans,
+      mentions,
+      presence: map.duration > 0 ? time / map.duration : 0,
+      importanceRaw: points === null ? weighted : 0.5 * weighted + 0.5 * points,
+      fame: member?.fame ?? null,
+      performer: member?.performer ?? null,
+      views: member?.views ?? null,
+    };
   });
-  return lanes
-    .filter((l) => l.spans.length > 0 || l.mentions.length > 0)
-    .sort((a, b) => b.presence - a.presence || b.mentions.length - a.mentions.length)
+  const kept = raw.filter((l) => l.spans.length > 0 || l.mentions.length > 0);
+  const maxImp = Math.max(1e-9, ...kept.map((l) => l.importanceRaw));
+  const maxScreen = Math.max(1e-9, ...kept.map((l) => l.presence));
+  const W = CHARACTER_INDEX_WEIGHTS;
+  return kept
+    .map(({ importanceRaw, ...l }) => {
+      const importance = Math.round((importanceRaw / maxImp) * 100);
+      const screen = Math.round((l.presence / maxScreen) * 100);
+      const index =
+        l.fame === null
+          ? Math.round((W.importance * importance + W.screen * screen) / (W.importance + W.screen))
+          : Math.round(W.importance * importance + W.screen * screen + W.fame * l.fame);
+      return { ...l, importance, screen, index };
+    })
+    .sort((a, b) => b.index - a.index || b.presence - a.presence || b.mentions.length - a.mentions.length)
     .slice(0, limit);
+}
+
+/** "Index 88: importance 100, screen time 85, fame 74 (Audrey Hepburn, 3.1M Wikipedia views in the last year)" */
+export function indexBreakdown(l: CharacterLane): string {
+  const fame =
+    l.fame === null
+      ? "fame unknown (no matched performer), so importance and screen time carry it"
+      : `fame ${l.fame}${l.performer ? ` (${l.performer}${l.views != null ? `, ${compactViews(l.views)} Wikipedia views in the last year` : ""})` : ""}`;
+  return `Index ${l.index}: importance ${l.importance}, screen time ${l.screen}, ${fame}`;
+}
+
+function compactViews(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)}K`;
+  return String(n);
 }
 
 /* ---- The cut against the story --------------------------------------------- */

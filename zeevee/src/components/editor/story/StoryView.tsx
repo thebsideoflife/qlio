@@ -7,12 +7,14 @@ import { getStoryMap, type StoryMap, type StoryMapResponse, type StoryUnit } fro
 import {
   characterLanes,
   coverage,
+  indexBreakdown,
   cutPaceCurve,
   loudnessCurve,
   segmentsWith,
   speechCurve,
   unitAt,
   unitsForRange,
+  type CharacterLane,
   type Curve,
   type Range,
 } from "@/lib/storyView";
@@ -221,7 +223,7 @@ export function StoryView({
   const x = (t: number) => LABEL_W + (t / duration) * plotW;
   const tAt = (px: number) => Math.max(0, Math.min(duration, ((px - LABEL_W) / plotW) * duration));
 
-  const allLanes = useMemo(() => (map ? characterLanes(map) : []), [map]);
+  const allLanes = useMemo(() => (map ? characterLanes(map, 8, data?.cast?.members ?? null) : []), [map, data]);
   const lanes = prefs.allCharacters ? allLanes : allLanes.slice(0, TOP_CHARACTERS);
   const loud = useMemo(() => (map ? loudnessCurve(data?.shots?.loudness ?? [], map.duration) : null), [map, data]);
   const pace = useMemo(() => (map ? cutPaceCurve(data?.shots?.cuts ?? [], map.duration) : null), [map, data]);
@@ -527,6 +529,12 @@ export function StoryView({
             )}
 
             {/* Characters */}
+            {L.characters && lanes.length > 0 && (
+              <text x={LABEL_W - 12} y={yLanes - 2} textAnchor="end" className="fill-muted-foreground text-[10px]">
+                <title>Character index: importance, screen time and fame, 0–100</title>
+                Index
+              </text>
+            )}
             {L.characters &&
               lanes.map((lane, i) => {
                 const ly = yLanes + i * ROW.lane;
@@ -540,11 +548,12 @@ export function StoryView({
                       className="cursor-pointer fill-stone-200 text-[13px] hover:fill-[#F1C47C]"
                       onClick={() => setFocusLane(focusLane === lane.name ? null : lane.name)}
                     >
-                      <title>{`${lane.name}: in ${Math.round(lane.presence * 100)}% of the story. Click to focus.`}</title>
+                      <title>{`${lane.name}. ${indexBreakdown(lane)}. Click to focus.`}</title>
                       {lane.name.length > 17 ? `${lane.name.slice(0, 16)}…` : lane.name}
                     </text>
                     <text x={LABEL_W - 12} y={ly + 18} textAnchor="end" className="fill-muted-foreground text-[12px] tabular-nums">
-                      {Math.round(lane.presence * 100)}%
+                      <title>{indexBreakdown(lane)}</title>
+                      {lane.index}
                     </text>
                     {lane.spans.map((s, k) => (
                       <rect key={k} x={x(s.start) + 0.5} y={ly + 7} width={Math.max(1, x(s.end) - x(s.start) - 1)} height={14} rx={4} fill={color} opacity={0.8} />
@@ -725,10 +734,14 @@ export function StoryView({
                       <button type="button" className="flex w-full items-center gap-2.5 text-left" onClick={() => setFocusLane(focusLane === lane.name ? null : lane.name)}>
                         <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: LANE_COLORS[i % LANE_COLORS.length] }} />
                         <span className="min-w-0 flex-1 truncate text-sm font-medium">{lane.name}</span>
-                        <span className="text-xs tabular-nums text-muted-foreground">{Math.round(lane.presence * 100)}%</span>
+                        <span className="text-xs tabular-nums text-muted-foreground" title={indexBreakdown(lane)}>
+                          {lane.index}
+                        </span>
                       </button>
                       {focusLane === lane.name && (
                         <div className="mt-2 space-y-2 pl-5">
+                          {lane.performer && <p className="text-[13px]">Played by {lane.performer}</p>}
+                          <IndexBars lane={lane} />
                           <p className="text-[13px] leading-snug text-muted-foreground">{lane.description}</p>
                           {segments.length > 0 && (
                             <p className="text-[13px] text-muted-foreground">
@@ -757,5 +770,28 @@ export function StoryView({
         )}
       </div>
     </>,
+  );
+}
+
+/** The three inputs of the character index, as small bars. */
+function IndexBars({ lane }: { lane: CharacterLane }) {
+  const rows: Array<[string, number | null]> = [
+    ["Importance", lane.importance],
+    ["Screen time", lane.screen],
+    ["Fame", lane.fame],
+  ];
+  return (
+    <div className="space-y-1">
+      {rows.map(([label, v]) => (
+        <div key={label} className="flex items-center gap-2 text-[12px]">
+          <span className="w-20 shrink-0 text-muted-foreground">{label}</span>
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+            {v !== null && <span className="block h-full rounded-full bg-gold-500" style={{ width: `${v}%` }} />}
+          </span>
+          <span className="w-7 shrink-0 text-right tabular-nums">{v === null ? "–" : v}</span>
+        </div>
+      ))}
+      {lane.fame === null && <p className="text-[11px] text-muted-foreground">No matched performer, so fame isn't counted.</p>}
+    </div>
   );
 }

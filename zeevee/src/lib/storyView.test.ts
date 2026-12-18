@@ -29,12 +29,27 @@ check("name keys keep the distinctive parts", () => {
   assert.deepEqual(nameKeys("Peter Joshua (Cary Grant)"), ["peter joshua", "peter", "joshua"]);
   assert.deepEqual(nameKeys("Mr. Bartholomew"), ["mr. bartholomew", "bartholomew"]);
 });
-check("character lanes: spans from units, mentions from lines, sorted by presence", () => {
+check("character lanes: spans from units, mentions from lines, ranked by the index", () => {
   const lanes = characterLanes(map);
   assert.deepEqual(lanes.map((l) => l.name), ["Reggie Lampert", "Peter Joshua", "Tex"]);
   assert.equal(lanes[0].presence, 1);
+  assert.equal(lanes[0].screen, 100);
+  assert.equal(lanes[0].index, 100, "no fame known: importance and screen time carry it");
   assert.deepEqual(lanes[0].mentions, [10]);
   assert.deepEqual(lanes[1].mentions, [150]);
+});
+check("fame moves the index: a famous performer outranks an equal unknown", () => {
+  const cast = [
+    { character: "Peter Joshua", performer: "Cary Grant", billing: 0, views: 3_000_000, fame: 83 },
+    { character: "Tex", performer: "Nobody", billing: 9, views: 2_000, fame: 0 },
+  ];
+  const lanes = characterLanes(map, 8, cast);
+  const peter = lanes.find((l) => l.name === "Peter Joshua")!;
+  const tex = lanes.find((l) => l.name === "Tex")!;
+  assert.equal(peter.fame, 83);
+  assert.equal(tex.fame, 0);
+  assert.ok(peter.index > tex.index);
+  assert.ok(lanes.every((l) => l.index >= 0 && l.index <= 100));
 });
 check("coverage and segment counts for the cut", () => {
   const cut = [{ start: 0, end: 50 }, { start: 210, end: 260 }];

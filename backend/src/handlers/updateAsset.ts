@@ -19,6 +19,7 @@ import {
 import { fetchTranscriptFromS3 } from "../utils/transcript";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { loadStoryMap, saveStoryMap } from "../services/story-map/store";
+import { castFame } from "../services/cast/fame";
 import { applyStoryMapEdit, type StoryMapEdit } from "../services/story-map/edit";
 import { loadShots } from "../services/shots/store";
 import { checkAuth } from "../utils/auth";
@@ -200,7 +201,7 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
     new GetCommand({
       TableName: TABLE_NAME,
       Key: { assetId },
-      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount",
+      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount, posterTmdbId, posterIdentified",
     }),
   );
   const asset = res.Item;
@@ -246,7 +247,14 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
   const bucket = process.env.BUCKET_NAME;
   const map = status === "ready" && bucket ? await loadStoryMap(bucket, assetId) : null;
   const shots = asset.shotsStatus === "ready" && bucket ? await loadShots(bucket, assetId) : null;
+  // Who plays each character and how famous they are, for the character index (cached per title)
+  const identified = asset.posterIdentified as { name?: string | null } | undefined;
+  const cast =
+    map && bucket
+      ? await castFame(bucket, assetId, asset.posterTmdbId as string | undefined, map.characters.map((c) => c.name), identified?.name ?? null).catch(() => null)
+      : null;
   return reply(200, {
+    cast,
     status,
     ...(asset.storyMapError ? { error: asset.storyMapError } : {}),
     updatedAt: asset.storyMapUpdatedAt ?? null,

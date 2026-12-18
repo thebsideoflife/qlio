@@ -982,6 +982,16 @@ export interface StoryMapResponse {
   updatedAt: string | null;
   map: StoryMap | null;
   shots?: { status: string; count: number | null; cuts: number[]; loudness?: number[] };
+  /** Who plays each character and how famous they are (runbook fame index, 0–100). */
+  cast?: { members: CastMember[] } | null;
+}
+
+export interface CastMember {
+  character: string;
+  performer: string | null;
+  billing: number | null;
+  views: number | null;
+  fame: number | null;
 }
 
 export const getStoryMap = async (assetId: string): Promise<StoryMapResponse> => {

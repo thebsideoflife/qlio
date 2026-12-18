@@ -253,3 +253,25 @@ export function matchIdentified(id: IdentifiedTitle, results: PosterResult[]): P
   if (exact.length > 1 && id.confidence === "high") return exact[0];
   return null;
 }
+
+/** A TMDB API GET with the configured key; null when TMDB isn't set up or the call fails. */
+export async function tmdbGet<T>(path: string, params: Record<string, string> = {}): Promise<T | null> {
+  let key: string;
+  try {
+    key = await tmdbKey();
+  } catch {
+    return null;
+  }
+  const q = new URLSearchParams({ language: "en-US", ...params });
+  const bearer = key.startsWith("eyJ");
+  if (!bearer) q.set("api_key", key);
+  try {
+    const res = await fetch(`${TMDB_API}${path}?${q}`, {
+      headers: bearer ? { Authorization: `Bearer ${key}`, accept: "application/json" } : { accept: "application/json" },
+      signal: AbortSignal.timeout(6000),
+    });
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
