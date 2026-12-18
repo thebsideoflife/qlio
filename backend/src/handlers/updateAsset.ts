@@ -201,7 +201,9 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
     new GetCommand({
       TableName: TABLE_NAME,
       Key: { assetId },
-      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount, posterTmdbId, posterIdentified",
+      // Names, in case any is a DynamoDB reserved word
+      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount, posterTmdbId, #title, originalName, #category",
+      ExpressionAttributeNames: { "#title": "title", "#category": "category" },
     }),
   );
   const asset = res.Item;
@@ -247,11 +249,24 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
   const bucket = process.env.BUCKET_NAME;
   const map = status === "ready" && bucket ? await loadStoryMap(bucket, assetId) : null;
   const shots = asset.shotsStatus === "ready" && bucket ? await loadShots(bucket, assetId) : null;
-  // Who plays each character and how famous they are, for the character index (cached per title)
-  const identified = asset.posterIdentified as { name?: string | null } | undefined;
+  // Who plays each character and how famous they are, for the character index (cached per title).
+  // Capped so a slow lookup never holds up the story itself.
   const cast =
     map && bucket
-      ? await castFame(bucket, assetId, asset.posterTmdbId as string | undefined, map.characters.map((c) => c.name), identified?.name ?? null).catch(() => null)
+      ? await Promise.race([
+          castFame(bucket, assetId, {
+            posterRef: asset.posterTmdbId as string | undefined,
+            characters: map.characters.map((c) => c.name),
+            story: {
+              title: String(asset.title ?? ""),
+              originalName: typeof asset.originalName === "string" ? asset.originalName : undefined,
+              category: typeof asset.category === "string" ? asset.category : null,
+              logline: map.logline,
+              dialogue: dialogueSample(map.sentences, 3000),
+            },
+          }).catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000)),
+        ])
       : null;
   return reply(200, {
     cast,

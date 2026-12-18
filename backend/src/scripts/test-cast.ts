@@ -1,6 +1,6 @@
 /** Character ↔ credit matching and the runbook's fame scale. */
 import assert from "node:assert/strict";
-import { fameIndex, matchCredit } from "../services/cast/fame";
+import { castFits, fameIndex, matchCredit } from "../services/cast/fame";
 
 let checks = 0;
 const check = (name: string, fn: () => void) => {
@@ -33,4 +33,9 @@ check("fame: 10,000 views is 0, 10 million is 100, log scale between", () => {
   assert.equal(fameIndex(50_000_000), 100);
 });
 
+check("a cast list only fits when the story's characters are credited in it", () => {
+  assert.ok(castFits(["Regina Lampert", "Peter Joshua", "Sylvie", "Jean-Louis"], cast));
+  const otherFilm = [{ name: "Someone", character: "Detective Mike Ross", order: 0 }, { name: "Else", character: "Anna", order: 1 }];
+  assert.ok(!castFits(["Regina Lampert", "Peter Joshua", "Sylvie"], otherFilm), "a wrong poster can't lend its stars");
+});
 console.log(`cast: ${checks} checks passed`);

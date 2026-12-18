@@ -8,10 +8,10 @@
  * the same on every title. Cached per title in S3 (cast/{assetId}.json).
  */
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { tmdbGet } from "../posterArt";
+import { identifyTitle, matchIdentified, searchPosters, tmdbGet } from "../posterArt";
 
 const s3 = new S3Client({});
-const CAST_VERSION = 1;
+const CAST_VERSION = 2;
 const UA = "Qlio/1.0 (https://qlio.ai; story analytics)";
 
 export interface CastMember {
@@ -27,7 +27,12 @@ export interface CastMember {
 
 export interface CastFame {
   version: number;
-  ref: string;
+  /** The TMDB title the cast came from; null when none could be trusted. */
+  ref: string | null;
+  /** Where the title came from: the poster match, or identified from the story. */
+  source: "poster" | "story" | null;
+  /** The poster match this was worked out against, to notice a new poster. */
+  posterRef: string | null;
   computedAt: string;
   members: CastMember[];
 }
@@ -107,43 +112,99 @@ async function readCache(bucket: string, assetId: string): Promise<CastFame | nu
   }
 }
 
+export interface CastInput {
+  /** The poster lookup's TMDB match ("movie/4808"), if any. */
+  posterRef?: string | null;
+  characters: string[];
+  /** For identifying the title from the story when the poster match can't be trusted. */
+  story: { title: string; originalName?: string; category?: string | null; logline?: string | null; dialogue: string };
+}
+
+type Credits = TmdbCast[];
+
+async function creditsFor(ref: string): Promise<Credits | null> {
+  const [kind, id] = ref.split("/");
+  const res = await tmdbGet<{ cast?: TmdbCast[] }>(kind === "tv" ? `/tv/${id}/aggregate_credits` : `/movie/${id}/credits`);
+  return res?.cast?.length ? res.cast.slice(0, 60) : null;
+}
+
+/** A cast list fits the story when enough of the story's characters are credited in it. */
+export function castFits(characters: string[], cast: Credits): boolean {
+  const top = characters.slice(0, 6);
+  const hits = top.filter((c) => matchCredit(c, cast)).length;
+  return hits >= Math.min(2, top.length);
+}
+
 /**
  * Fame for each Story Map character, from cache when it still fits (same
- * TMDB title, same characters). Returns null when the title isn't matched
- * to TMDB. Never throws: fame is a nice-to-have on top of the story.
+ * poster match, same characters). The TMDB title is the poster match when its
+ * cast fits the story; otherwise the title is identified from the story
+ * itself (logline, characters, dialogue). A cast that doesn't fit is never
+ * used, so a wrong poster can't lend another film's stars. Never throws.
  */
-export async function castFame(
-  bucket: string,
-  assetId: string,
-  tmdbRef: string | null | undefined,
-  characters: string[],
-  filmTitle: string | null,
-): Promise<CastFame | null> {
-  if (!tmdbRef || !/^(movie|tv)\/\d+$/.test(tmdbRef) || characters.length === 0) return null;
+export async function castFame(bucket: string, assetId: string, input: CastInput): Promise<CastFame | null> {
+  const posterRef = input.posterRef && /^(movie|tv)\/\d+$/.test(input.posterRef) ? input.posterRef : null;
+  if (input.characters.length === 0) return null;
   const cached = await readCache(bucket, assetId);
   if (
     cached &&
     cached.version === CAST_VERSION &&
-    cached.ref === tmdbRef &&
-    characters.every((c) => cached.members.some((m) => m.character === c))
+    cached.posterRef === posterRef &&
+    input.characters.every((c) => cached.members.some((m) => m.character === c))
   ) {
     return cached;
   }
-  const [kind, id] = tmdbRef.split("/");
-  const credits = await tmdbGet<{ cast?: TmdbCast[] }>(kind === "tv" ? `/tv/${id}/aggregate_credits` : `/movie/${id}/credits`);
-  if (!credits?.cast?.length) return null;
-  const cast = credits.cast.slice(0, 60);
+
+  let ref: string | null = null;
+  let source: CastFame["source"] = null;
+  let cast: Credits | null = null;
+  let filmTitle: string | null = null;
+  if (posterRef) {
+    const c = await creditsFor(posterRef);
+    if (c && castFits(input.characters, c)) {
+      ref = posterRef;
+      source = "poster";
+      cast = c;
+    }
+  }
+  if (!cast) {
+    try {
+      const id = await identifyTitle({
+        title: input.story.title,
+        originalName: input.story.originalName,
+        category: input.story.category ?? null,
+        dialogue: [input.story.logline ? `Story: ${input.story.logline}` : "", `Characters: ${input.characters.join("; ")}`, input.story.dialogue].filter(Boolean).join("\n\n"),
+      });
+      if (id.name && id.confidence !== "low") {
+        const kind = id.kind === "unknown" ? "any" : id.kind;
+        const match = matchIdentified(id, await searchPosters(id.name, { year: id.year, kind })) ?? (id.year ? matchIdentified(id, await searchPosters(id.name, { kind })) : null);
+        if (match) {
+          const candidate = `${match.mediaType}/${match.tmdbId}`;
+          const c = await creditsFor(candidate);
+          if (c && castFits(input.characters, c)) {
+            ref = candidate;
+            source = "story";
+            cast = c;
+            filmTitle = match.title;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("[cast] identifying the title from the story failed:", err);
+    }
+  }
+
   const performers = new Map<string, Promise<number | null>>();
   const members: CastMember[] = await Promise.all(
-    characters.map(async (character) => {
-      const credit = matchCredit(character, cast);
+    input.characters.map(async (character) => {
+      const credit = cast ? matchCredit(character, cast) : null;
       if (!credit) return { character, performer: null, billing: null, views: null, fame: null };
       if (!performers.has(credit.name)) performers.set(credit.name, wikiViews(credit.name, filmTitle));
       const views = await performers.get(credit.name)!;
       return { character, performer: credit.name, billing: credit.order ?? null, views, fame: views === null ? null : fameIndex(views) };
     }),
   );
-  const result: CastFame = { version: CAST_VERSION, ref: tmdbRef, computedAt: new Date().toISOString(), members };
+  const result: CastFame = { version: CAST_VERSION, ref, source, posterRef, computedAt: new Date().toISOString(), members };
   try {
     await s3.send(new PutObjectCommand({ Bucket: bucket, Key: `cast/${assetId}.json`, Body: JSON.stringify(result), ContentType: "application/json" }));
   } catch (err) {
