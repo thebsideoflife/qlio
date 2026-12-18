@@ -18,6 +18,8 @@ export interface DeliveredSnapshot {
   usedStoryMap: boolean;
   usedShots: boolean;
   brief: unknown;
+  /** Microseries: the runbook followed, the keep level, and its checks at delivery. */
+  runbook?: { followed: Array<{ id: string; name: string; version: number }>; keepLevel: number; checks: string | null };
   segments: Array<{ start: number; end: number; title: string }>;
   summary: string;
   iterations: number;

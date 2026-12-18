@@ -88,12 +88,23 @@ export interface CoverageInput {
   hasTranscript: boolean;
 }
 
+export interface RunbookLedgerInput {
+  blocking: string[];
+  warnings: string[];
+  summary: string;
+  followed: string;
+}
+
 export function computeLedger(
   segments: AgentSegment[],
   brief: Brief | undefined,
   videoDuration: number,
   coverage?: CoverageInput,
+  runbook?: RunbookLedgerInput | null,
 ): Ledger {
+  // A microseries is held to the runbook (keep level, scene windows) instead of a runtime target and fixed bounds
+  const microseries = brief?.format === "microseries";
+  if (microseries) brief = { ...brief!, targetPercent: null, targetSeconds: null, minSegmentDuration: null, maxSegmentDuration: null };
   const sorted = [...segments].sort((a, b) => a.startTime - b.startTime);
   const totalDuration = sorted.reduce((sum, s) => sum + segmentDuration(s), 0);
 
@@ -186,15 +197,20 @@ export function computeLedger(
     );
   }
 
-  if (coverageReport.spreadWarning) warnings.push(coverageReport.spreadWarning);
+  if (coverageReport.spreadWarning && !microseries) warnings.push(coverageReport.spreadWarning);
+  if (runbook) {
+    blocking.push(...runbook.blocking);
+    warnings.push(...runbook.warnings);
+  }
 
-  if (status === "no_target" && sorted.length > 0) {
+  if (status === "no_target" && sorted.length > 0 && !microseries) {
     warnings.push(
       "No total-duration target is set, so runtime is your editorial call. State the runtime you are aiming for.",
     );
   }
 
   return {
+    ...(runbook ? { runbook: { summary: runbook.summary, followed: runbook.followed } } : {}),
     videoDuration: round(videoDuration),
     segmentCount: sorted.length,
     totalDuration: round(totalDuration),
@@ -339,7 +355,9 @@ export function renderLedger(ledger: Ledger): string {
     `Segments: ${ledger.segmentCount} · Total runtime: ${fmt(ledger.totalDuration)} (${ledger.totalDuration.toFixed(1)}s) · Source: ${fmt(ledger.videoDuration)}`,
   );
 
-  if (t.seconds != null && t.band != null) {
+  if (ledger.runbook) {
+    lines.push(`Following: ${ledger.runbook.followed}`, ledger.runbook.summary);
+  } else if (t.seconds != null && t.band != null) {
     const verdict =
       t.status === "within"
         ? "INSIDE the target band"
@@ -349,7 +367,7 @@ export function renderLedger(ledger: Ledger): string {
     lines.push(
       `Target: ${fmt(t.seconds)} (band ${fmt(t.band[0])}–${fmt(t.band[1])}) → ${verdict}`,
     );
-  } else {
+  } else if (!ledger.runbook) {
     lines.push("Target: none set — runtime is your editorial call.");
   }
 

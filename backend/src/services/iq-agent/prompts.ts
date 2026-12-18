@@ -163,6 +163,13 @@ Everything you write must come from the scene you are given — its dialogue, it
 
 Write like a catalogue, not like a review. No hype, no second person, no "in this scene".`;
 
+/** Added to the metadata task for a microseries (Qlio Metadata Runbook v1.2, Step 5). */
+export const MICROSERIES_DESCRIPTIONS = `This cut is a microseries; each scene ends on a reason to play the next one. Write the three descriptions to make someone press play, following the scene's own arc:
+1. Open where the scene opens: on its opening line (given below), or on what its lead-in establishes.
+2. Build the stakes with this scene's specifics: who wants what, what stands in the way, what it could cost.
+3. End on the same unresolved tension the scene ends on (given below), stopping just before the answer.
+Never say how the scene comes out, never imply danger or events the scene doesn't contain, and never give away the answer that opens the next scene. Where the scene ends on a real punchline or a calm beat, end on what genuinely pulls forward from there. The short and two-sentence descriptions may treat the previous scene's payoff as a starting point without stating it; the paragraph may state it. description_short stays plain and factual for search.`;
+
 export const METADATA_TASK = `For every scene below, call write_segment_metadata once with one entry per scene, using the exact scene_id.
 
 Field rules — these are hard:

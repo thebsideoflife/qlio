@@ -51,7 +51,8 @@ import {
   readProjectMetadataState,
   writeProjectSegmentMetadata,
 } from "./project";
-import { METADATA_SYSTEM, METADATA_TASK } from "./prompts";
+import { METADATA_SYSTEM, METADATA_TASK, MICROSERIES_DESCRIPTIONS } from "./prompts";
+import type { StoryMap } from "../story-map/types";
 import type { ToolSchema } from "./tools";
 import {
   groupWordsIntoLines,
@@ -195,6 +196,8 @@ export interface FinalizeMetadataParams {
   /** The committed cut. Metadata rows are keyed to these ids and bounds. */
   segments: AgentSegment[];
   transcriptWords: TranscriptWord[] | null;
+  /** With a microseries, each scene's opening line and the break it ends on come from here. */
+  storyMap?: StoryMap;
   bucketName?: string;
   projectsTable?: string;
   /** Epoch-ms ceiling for the whole pass. */
@@ -499,6 +502,7 @@ function buildMessages(
     "",
     METADATA_TASK,
     "",
+    ...(brief?.format === "microseries" ? [MICROSERIES_DESCRIPTIONS, ""] : []),
     iabAllowlistPromptBlock(AGENT_METADATA_OPTIONS.iabFields),
     "",
     `Scenes (${batch.length}):`,
@@ -523,9 +527,43 @@ function renderScene(
   if (seg.description?.trim()) {
     lines.push(`why it was cut: ${seg.description.trim()}`);
   }
+  if (params.brief?.format === "microseries" && params.storyMap) lines.push(...sceneArc(params.storyMap, seg));
   const dialogue = renderDialogue(params.transcriptWords, seg);
   lines.push(dialogue ? `dialogue:\n${dialogue}` : "dialogue: (none on record)");
   return lines.join("\n");
+}
+
+/** The scene's opening line and the break it ends on, from the Story Map. */
+export function sceneArc(map: StoryMap, seg: AgentSegment): string[] {
+  const S = map.sentences;
+  const first = S.find((s) => s.start >= seg.startTime - 0.08 && s.start < seg.endTime);
+  let lastIdx = -1;
+  for (let i = S.length - 1; i >= 0; i--) if (S[i].end <= seg.endTime + 0.08) { lastIdx = i; break; }
+  const last = lastIdx >= 0 ? S[lastIdx] : undefined;
+  const next = S[lastIdx + 1];
+  const out: string[] = [];
+  if (first) out.push(`opens on: "${first.text}"`);
+  if (last) {
+    const unitOf = (id: string) => map.units.find((u) => {
+      const a = S.find((s) => s.id === u.first)!.index;
+      const b = S.find((s) => s.id === u.last)!.index;
+      const i = S.find((s) => s.id === id)!.index;
+      return i >= a && i <= b;
+    });
+    const hook = next ? map.units.flatMap((u) => u.cutBefore ?? []).find((c) => c.sentence === next.id) : undefined;
+    const u = unitOf(last.id);
+    const tension = hook
+      ? `unresolved: the answer comes next (${hook.why})`
+      : !next
+        ? "the end of the story"
+        : u && u.last === last.id
+          ? u.endsOn === "unresolved"
+            ? `unresolved: ${u.endsWith ?? "left open"}`
+            : `it lands: ${u.endsWith ?? "resolves"}`
+          : "mid-unit";
+    out.push(`ends on: "${last.text}" (${tension})`);
+  }
+  return out;
 }
 
 function renderDialogue(

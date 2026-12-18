@@ -161,6 +161,8 @@ export type GenerationInputs = {
   minSegmentDuration?: number | null;
   maxSegmentDuration?: number | null;
   targetPercent?: number | null;
+  keepLevel?: number | null;
+  medium?: string | null;
   autoFrame?: boolean | null;
   targetAspectRatio?: string | null;
 };
@@ -174,6 +176,8 @@ export function metadataToBrief(
     assetType: asStringOrUndefined(metadata.assetType ?? metadata.type),
     platform: asStringOrUndefined(metadata.platform),
     targetPercent: asNumberOrNull(metadata.targetPercent),
+    keepLevel: asNumberOrNull(metadata.keepLevel),
+    medium: metadata.medium === "tv" || metadata.medium === "phone" ? metadata.medium : undefined,
     minSegmentDuration: asNumberOrUndefined(metadata.minSegmentDuration),
     maxSegmentDuration: asNumberOrUndefined(metadata.maxSegmentDuration),
     userPrompt: asStringOrUndefined(metadata.userPrompt),
@@ -193,6 +197,8 @@ export function briefToGenerationInputs(brief: Partial<Brief>): GenerationInputs
     minSegmentDuration: brief.minSegmentDuration ?? null,
     maxSegmentDuration: brief.maxSegmentDuration ?? null,
     targetPercent: brief.targetPercent ?? null,
+    keepLevel: brief.keepLevel ?? null,
+    medium: brief.medium ?? null,
   };
   if (brief.autoFrame !== undefined) {
     inputs.autoFrame = brief.autoFrame !== false;

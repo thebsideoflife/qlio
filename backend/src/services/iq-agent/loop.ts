@@ -35,7 +35,10 @@ import {
 } from "./context";
 import { recordExamined } from "./examined";
 import { appendEvent, appendEvents } from "./events";
-import { executeTool, type ExecContext, type ExecControl } from "./executor";
+import { executeTool, keepLevelFor, runbookLedgerInput, type ExecContext, type ExecControl } from "./executor";
+import { resolveRunbook } from "../runbooks/store";
+import { stampLabel, type ResolvedRunbook } from "../runbooks/types";
+import type { CutDecision } from "../cut-plan/check";
 import { computeLedger, fmt } from "./ledger";
 import { finalizeDeliveryMetadata } from "./metadata";
 import { FORMAT_GUIDES, getPrompt, renderTemplate, PROMPT_VERSION } from "./prompts";
@@ -67,7 +70,7 @@ import { loadShots } from "../shots/store";
 import { saveDelivered } from "../eval/snapshot";
 import { renderScriptBlock, renderStoryMapBlock } from "../story-map/agent";
 import type { StoryMap } from "../story-map/types";
-import { TOOL_SCHEMAS, toolLabel } from "./tools";
+import { toolLabel, toolSchemasFor } from "./tools";
 import { TOOL_NAMES } from "./types";
 import type {
   AgentEventBody,
@@ -215,11 +218,23 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
       }
     }
     let shotCuts: number[] = [];
+    let loudness: number[] | null = null;
     if (project.facts.shotsReady && BUCKET_NAME) {
       try {
-        shotCuts = (await loadShots(BUCKET_NAME, project.facts.assetId))?.cuts ?? [];
+        const shots = await loadShots(BUCKET_NAME, project.facts.assetId);
+        shotCuts = shots?.cuts ?? [];
+        loudness = shots?.loudness ?? null;
       } catch (err) {
         console.warn("[IQAgent] Could not load camera cuts:", err);
+      }
+    }
+    // The runbook this title's cut follows (most specific wins), resolved once per invocation
+    let runbook: ResolvedRunbook | undefined;
+    if (BUCKET_NAME) {
+      try {
+        runbook = await resolveRunbook(BUCKET_NAME, "cut", { category: project.facts.category ?? null, assetId: project.facts.assetId });
+      } catch (err) {
+        console.warn("[IQAgent] Could not resolve the runbook:", err);
       }
     }
     const pinnedTokens = storyMap
@@ -250,6 +265,9 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
       promptOverrides: thread.promptOverrides,
       storyMap,
       shotCuts,
+      loudness,
+      runbook,
+      decisions: (thread.decisions ?? []) as CutDecision[],
       onProgress: async () => undefined,
       deadlineAt: Date.now() + params.getRemainingTimeMs(),
     };
@@ -263,7 +281,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
       examined: ctx.examined,
       visualExamined: ctx.examinedVisual,
       hasTranscript: Boolean(project.facts.transcriptS3Uri),
-    });
+    }, runbookLedgerInput(ctx));
     let noToolNudges = 0;
     // A run that was already told to finish, but ran out of clock before it
     // could write delivery metadata, resumes here rather than re-entering the
@@ -308,7 +326,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
         if (message.brief) {
           maybeRefreshBrief(message.brief);
         }
-        const rendered = renderPending(message, brief, project, ctx.promptOverrides);
+        const rendered = renderPending(message, brief, project, ctx.promptOverrides, ctx.runbook ? { runbook: ctx.runbook, level: keepLevelFor(ctx), suggested: storyMap?.keepLevel ?? null } : undefined);
         await emit({
           type: "message.user",
           text: rendered.display,
@@ -326,7 +344,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
           examined: ctx.examined,
           visualExamined: ctx.examinedVisual,
           hasTranscript: Boolean(project.facts.transcriptS3Uri),
-        });
+        }, runbookLedgerInput(ctx));
         await emit({
           type: "notice",
           level: "info",
@@ -447,9 +465,10 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
             overrides: ctx.promptOverrides,
             storyMap,
             shotCuts,
+            runbook: brief.format === "microseries" ? runbook : undefined,
           }),
           messages,
-          tools: TOOL_SCHEMAS,
+          tools: toolSchemasFor(brief.format),
           maxTokens: MAX_OUTPUT_TOKENS,
           temperature: MODEL_TEMPERATURE,
           deadlineAt: ctx.deadlineAt,
@@ -762,6 +781,9 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
           storyMapVersion: storyMap?.model ?? null,
           usedStoryMap: Boolean(storyMap),
           usedShots: shotCuts.length > 0,
+          ...(brief.format === "microseries" && runbook
+            ? { runbook: { followed: runbook.stamp, keepLevel: keepLevelFor(ctx), checks: ledger.runbook?.summary ?? null } }
+            : {}),
           brief: brief ?? null,
           segments: ctx.segments.map((sg) => ({ start: sg.startTime, end: sg.endTime, title: sg.title })),
           summary: finishOutcome.summary,
@@ -800,6 +822,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
           ledger,
           cost: ctx.cost,
           examined: ctx.examined,
+          decisions: ctx.decisions,
           run: { ...run, reframeIds: Array.from(pendingChangedIds) },
         },
         epoch,
@@ -835,6 +858,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
           brief,
           segments: ctx.segments,
           transcriptWords: ctx.transcriptWords,
+          storyMap,
           bucketName: BUCKET_NAME,
           projectsTable: PROJECTS_TABLE,
           // Leave the release itself room to land even if this runs long.
@@ -971,6 +995,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
           ledger,
           cost: ctx.cost,
           examined: ctx.examined,
+          decisions: ctx.decisions,
           openQuestionId: opts.openQuestionId ?? null,
         },
         epoch,
@@ -1294,6 +1319,7 @@ function renderPending(
   brief: Brief,
   project: { facts: { title: string; duration: number; chunks: unknown[] } },
   overrides: ExecContext["promptOverrides"],
+  micro?: { runbook: ResolvedRunbook; level: number; suggested: { level: number; why: string } | null },
 ): { display: string; forModel: string } {
   if (!message.isBrief) {
     const prefix = message.answerTo ? "Answering your question: " : "";
@@ -1301,6 +1327,27 @@ function renderPending(
       display: message.text,
       forModel: `${prefix}${message.text}`,
     };
+  }
+
+  if (brief.format === "microseries" && micro) {
+    const lvl = micro.runbook.settings.keepLevels.find((l) => l.level === micro.level);
+    const keepLine = lvl ? `${lvl.name} (keeps ${Math.round(lvl.min * 100)}–${Math.round(lvl.max * 100)}%)` : `level ${micro.level}`;
+    const why = !brief.keepLevel && micro.suggested ? ` · suggested from the story: ${micro.suggested.why}` : "";
+    const text = [
+      "Cut this title into a microseries.",
+      "",
+      `**Source:** ${project.facts.title} — ${fmt(project.facts.duration)}`,
+      `**Where it's going:** ${brief.medium === "tv" ? "TV (16:9)" : "Phone (9:16)"}`,
+      `**How much to keep:** ${keepLine}${why}`,
+      `**Longest scene:** ${brief.maxSegmentDuration ? fmt(brief.maxSegmentDuration) : "3:00"} (Scenes 1–3 run shorter)`,
+      `**Runbook:** ${stampLabel(micro.runbook.stamp)}`,
+      "",
+      brief.userPrompt?.trim() ? `**The producer also says:** ${brief.userPrompt.trim()}\n` : "",
+      "Start with plan_cut, then review the plan scene by scene and fix or explain anything the runbook's checks flag before you finish.",
+    ]
+      .filter((l, i, all) => !(l === "" && all[i - 1] === ""))
+      .join("\n");
+    return { display: text, forModel: text };
   }
 
   const { text: template } = getPrompt("brief", overrides);

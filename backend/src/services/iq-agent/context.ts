@@ -14,6 +14,7 @@ import {
 } from "./config";
 import { renderScriptBlock, renderStoryMapBlock } from "../story-map/agent";
 import type { StoryMap } from "../story-map/types";
+import { stampLabel, type ResolvedRunbook } from "../runbooks/types";
 import { callClaude, type ClaudeMessage, type SystemBlock } from "./claude";
 import { fmt, renderLedger, renderSegmentTable } from "./ledger";
 import { getPrompt, renderTemplate } from "./prompts";
@@ -48,10 +49,15 @@ export function buildSystemBlocks(params: {
   overrides?: PromptOverrides;
   storyMap?: StoryMap;
   shotCuts?: number[];
+  runbook?: ResolvedRunbook;
 }): SystemBlock[] {
   const { text: systemPrompt } = getPrompt("system", params.overrides);
   return [
     { type: "text", text: systemPrompt },
+    // The runbook this cut follows: data, versioned, scoped to the title
+    ...(params.runbook?.body
+      ? [{ type: "text" as const, text: renderRunbookBlock(params.runbook) }]
+      : []),
     // The whole story, pinned: never compacted away, cached across steps
     ...(params.storyMap
       ? [
@@ -65,6 +71,22 @@ export function buildSystemBlocks(params: {
       cache_control: { type: "ephemeral" },
     },
   ];
+}
+
+function renderRunbookBlock(runbook: ResolvedRunbook): string {
+  return [
+    `## The runbook for this cut (${stampLabel(runbook.stamp)})`,
+    "This cut is a microseries and follows the runbook below. Where it differs from the general guidance above (for example on scene length, or what a segment is), the runbook wins.",
+    "",
+    "How to work: call plan_cut first. It builds the whole cut the runbook's way and shows you each scene's opening line and the break it ends on. Then review it like an editor, scene by scene against the script:",
+    "- Is each break right before an answer? Where a better break is nearby, move it (edit_segments with sentence ids). Where the source genuinely resolves, leave it; never invent tension.",
+    "- Does each scene open on a line a viewer can enter on? Is anything skipped that a later scene needs?",
+    "- Is each title the strongest verbatim line in the scene? Retitle where a better one exists; quotes must be word for word and used once.",
+    "- Did the keep level drop anything the story needs, or keep a detour? Restore or drop whole stretches between scenes; every scene stays one continuous clip.",
+    "The runbook's checks run on every edit and appear in the budget. Fix what they flag, or keep it on purpose with record_decision and a reason the producer will read. Summarize the cut in plain words when you finish: how many scenes, how much was kept, and anything you weren't sure about.",
+    "",
+    runbook.body,
+  ].join("\n");
 }
 
 function renderVideoFactsBlock(facts: VideoFacts, brief?: Brief): string {
@@ -98,7 +120,13 @@ function renderVideoFactsBlock(facts: VideoFacts, brief?: Brief): string {
     "These are defaults. Anything the producer says in conversation overrides them.",
   );
 
-  if (brief) {
+  if (brief?.format === "microseries") {
+    lines.push("- Format: microseries, cut by the runbook");
+    lines.push(`- Where it's going: ${brief.medium === "tv" ? "TV (16:9)" : "phone (9:16)"}`);
+    lines.push(`- Keep level: ${brief.keepLevel ? `level ${brief.keepLevel}` : "not chosen; plan_cut uses the Story Map's suggestion"}`);
+    lines.push(`- Longest scene: ${brief.maxSegmentDuration ? fmt(brief.maxSegmentDuration) : "the runbook's standard"}`);
+    if (brief.userPrompt?.trim()) lines.push(`- Producer instructions: ${brief.userPrompt.trim()}`);
+  } else if (brief) {
     lines.push(`- Format: ${brief.format ?? "unspecified"}`);
     if (brief.assetType) lines.push(`- Source type: ${brief.assetType}`);
     if (brief.platform) lines.push(`- Distribution: ${brief.platform}`);

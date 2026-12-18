@@ -544,6 +544,8 @@ function sanitizeBrief(brief: Brief): Brief {
     platform: brief.platform,
     targetSeconds: num(brief.targetSeconds) ?? null,
     targetPercent: num(brief.targetPercent) ?? null,
+    keepLevel: Number.isInteger(Number(brief.keepLevel)) && Number(brief.keepLevel) >= 1 && Number(brief.keepLevel) <= 5 ? Number(brief.keepLevel) : null,
+    medium: brief.medium === "tv" || brief.medium === "phone" ? brief.medium : undefined,
     minSegmentDuration: num(brief.minSegmentDuration) ?? null,
     maxSegmentDuration: num(brief.maxSegmentDuration) ?? null,
     userPrompt:
