@@ -55,6 +55,7 @@ import {
 } from "../utils/thumbnail-export-files";
 import { showSlug } from "../services/thumbnails/frameMath";
 import type { StoredThumbnailSet } from "../services/thumbnails/setPass";
+import { hydrateSegmentMetadata } from "../services/segmentMetadataStore";
 
 const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true },
@@ -378,6 +379,7 @@ async function handleStart(
     )
   ).Item;
   if (!project) return json(404, { error: "Project not found" });
+  await hydrateSegmentMetadata(project);
 
   const effectiveBody: RequestBody = {
     ...body,
@@ -600,6 +602,7 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
       await markFailed("Project not found");
       return;
     }
+    await hydrateSegmentMetadata(project);
 
     // Chronological order = project scene numbers (older projects may be
     // stored unsorted).

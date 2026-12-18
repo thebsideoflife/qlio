@@ -21,6 +21,7 @@ import { presignS3Uri, presignTranslationMap } from "../utils/s3";
 import { deliverOriginalTranscript } from "../utils/transcript-delivery";
 import { inferOriginalTranscriptLanguage } from "../utils/transcript-format";
 import { presignRenderDownload } from "../utils/renderDownloads";
+import { hydrateSegmentMetadata } from "../services/segmentMetadataStore";
 
 const dynamoClient = new DynamoDBClient({});
 const docClient = DynamoDBDocumentClient.from(dynamoClient);
@@ -143,7 +144,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       };
     }
 
-    const project = projectRes.Item;
+    const project = await hydrateSegmentMetadata(projectRes.Item);
 
     // 3. Fetch Associated Asset (to get video URL, etc.)
     const assetRes = await docClient.send(

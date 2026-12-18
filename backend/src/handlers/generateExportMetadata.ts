@@ -40,6 +40,7 @@ import {
 } from "../services/show-info";
 import type { IabTaxonomyTags } from "../services/iab-content-taxonomy";
 import type { StoredSegmentMetadata } from "../types/segment-metadata";
+import { SEGMENT_METADATA_ATTRS, hydrateSegmentMetadata, readSegmentMetadata, stageSegmentMetadata, updateExpression } from "../services/segmentMetadataStore";
 import { mapWithConcurrency } from "../utils/concurrency";
 import { extractFrameToS3 } from "../utils/thumbnailExtract";
 import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
@@ -175,15 +176,11 @@ async function readCurrentSegmentMetadata(
     new GetCommand({
       TableName: PROJECTS_TABLE,
       Key: { projectId },
-      ProjectionExpression: "segmentMetadata",
+      ProjectionExpression: SEGMENT_METADATA_ATTRS,
       ConsistentRead: true,
     }),
   );
-  const raw = result.Item?.segmentMetadata;
-  return pruneSegmentMetadata(
-    Array.isArray(raw) ? (raw as StoredSegmentMetadata[]) : [],
-    validSegmentIds,
-  );
+  return pruneSegmentMetadata(await readSegmentMetadata(result.Item), validSegmentIds);
 }
 
 function mergeStoredMetadata(
@@ -210,13 +207,14 @@ async function writeProjectMetadataIfJobActive(
   jobId: string,
   updateParts: string[],
   exprValues: Record<string, unknown>,
+  removeParts: string[] = [],
 ): Promise<boolean> {
   try {
     await docClient.send(
       new UpdateCommand({
         TableName: PROJECTS_TABLE,
         Key: { projectId },
-        UpdateExpression: `SET ${updateParts.join(", ")}`,
+        UpdateExpression: updateExpression(updateParts, removeParts),
         ConditionExpression: "exportMetadataJob.jobId = :expectedJobId",
         ExpressionAttributeValues: {
           ...exprValues,
@@ -408,6 +406,7 @@ async function executeExportMetadataJob(
     );
 
     const project = projectRes.Item;
+    if (project) await hydrateSegmentMetadata(project);
     if (!project) {
       throw new Error("Project not found");
     }
@@ -795,9 +794,11 @@ async function executeExportMetadataJob(
       }
     }
 
-    const updateParts = ["segmentMetadata = :meta", "updatedAt = :updatedAt"];
+    // The list goes to S3 (it outgrows the 400 KB row on long cuts); the row points at it
+    const staged = await stageSegmentMetadata(projectId, mergedMetadata);
+    const updateParts = [staged.set, "updatedAt = :updatedAt"];
     const exprValues: Record<string, unknown> = {
-      ":meta": mergedMetadata,
+      ...staged.values,
       ":updatedAt": new Date().toISOString(),
     };
 
@@ -822,6 +823,7 @@ async function executeExportMetadataJob(
         jobId,
         updateParts,
         exprValues,
+        [staged.remove],
       );
       if (!wrote) return;
     }
@@ -904,6 +906,7 @@ async function handleThumbnailChoice(
   );
   const project = projectRes.Item;
   if (!project) return respond(404, { error: "Project not found" });
+  await hydrateSegmentMetadata(project);
   const list = (project.segmentMetadata || []) as StoredSegmentMetadata[];
   const index = list.findIndex((m) => m.segmentId === body.segmentId);
   const entry = list[index];
@@ -927,31 +930,32 @@ async function handleThumbnailChoice(
     if (!sourceUrl) return respond(400, { error: "Source video not found" });
     const candidate = pick.candidates[k];
     const previous = pick.chosen;
+    // A new object per pick: the CDN caches by path, so overwriting the same key keeps serving the old frame
+    const newKey = entry.thumbnailKey.replace(/-pick\d+(?=\.[a-z0-9]+$)/i, "").replace(/(\.[a-z0-9]+)$/i, `-pick${Date.now()}$1`);
     pick.exported = await exportThumbnail({
       sourceUrl,
       source: await probeSource(sourceUrl),
       time: candidate.time,
       face: candidate.face,
       bucket: BUCKET_NAME,
-      key: entry.thumbnailKey,
+      key: newKey,
     });
+    entry.thumbnailKey = newKey;
     pick.chosen = k;
     pick.runnerUp = previous;
     pick.flags = [
       ...pick.flags.filter((f) => !f.startsWith("human review:")),
       `human review: swapped to the frame at ${candidate.time.toFixed(2)}s`,
     ];
+    list[index] = { ...entry, thumbnailPick: pick };
+    const staged = await stageSegmentMetadata(projectId, list);
     await docClient.send(
       new UpdateCommand({
         TableName: PROJECTS_TABLE,
         Key: { projectId },
-        UpdateExpression: `SET segmentMetadata[${index}].thumbnailPick = :pick, updatedAt = :now`,
-        ConditionExpression: `segmentMetadata[${index}].segmentId = :sid`,
-        ExpressionAttributeValues: {
-          ":pick": pick,
-          ":now": new Date().toISOString(),
-          ":sid": entry.segmentId,
-        },
+        UpdateExpression: updateExpression([staged.set, "updatedAt = :now"], [staged.remove]),
+        ConditionExpression: "attribute_exists(projectId)",
+        ExpressionAttributeValues: { ...staged.values, ":now": new Date().toISOString() },
       }),
     );
   }
@@ -1014,7 +1018,7 @@ const handleApiRequest: APIGatewayProxyHandler = async (event) => {
       };
     }
 
-    const project = projectRes.Item;
+    const project = await hydrateSegmentMetadata(projectRes.Item);
     const segments: ProjectSegment[] = project.segments || [];
     const showInfo = body.options?.aeo
       ? await readShowInfo(project.assetId as string | undefined)

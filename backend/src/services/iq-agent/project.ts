@@ -20,6 +20,7 @@ import { TwelveLabs } from "twelvelabs-js";
 import type { ChunkInfo } from "../twelvelabs";
 import { buildChunkFacts } from "./chunks";
 import type { StoredSegmentMetadata } from "../../types/segment-metadata";
+import { SEGMENT_METADATA_ATTRS, readSegmentMetadata, stageSegmentMetadata, updateExpression } from "../segmentMetadataStore";
 import type { AgentSegment, Brief, VideoFacts } from "./types";
 
 const docClient = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
@@ -392,15 +393,12 @@ export async function readProjectMetadataState(
     new GetCommand({
       TableName: PROJECTS_TABLE,
       Key: { projectId },
-      ProjectionExpression:
-        "segmentMetadata, thumbnailKey, thumbnailContentHash",
+      ProjectionExpression: `${SEGMENT_METADATA_ATTRS}, thumbnailKey, thumbnailContentHash`,
     }),
   );
   const item = result.Item ?? {};
   return {
-    segmentMetadata: Array.isArray(item.segmentMetadata)
-      ? (item.segmentMetadata as StoredSegmentMetadata[])
-      : [],
+    segmentMetadata: await readSegmentMetadata(item),
     thumbnailKey:
       typeof item.thumbnailKey === "string" ? item.thumbnailKey : undefined,
     thumbnailContentHash:
@@ -414,16 +412,17 @@ export async function writeProjectSegmentMetadata(
   projectId: string,
   metadata: StoredSegmentMetadata[],
 ): Promise<void> {
+  const staged = await stageSegmentMetadata(projectId, metadata);
   await docClient.send(
     new UpdateCommand({
       TableName: PROJECTS_TABLE,
       Key: { projectId },
-      UpdateExpression: "SET segmentMetadata = :meta, updatedAt = :now",
+      UpdateExpression: updateExpression([staged.set, "updatedAt = :now"], [staged.remove]),
       // The project must already exist; creating one from here would produce a
       // row with metadata and nothing else.
       ConditionExpression: "attribute_exists(projectId)",
       ExpressionAttributeValues: {
-        ":meta": metadata,
+        ...staged.values,
         ":now": new Date().toISOString(),
       },
     }),

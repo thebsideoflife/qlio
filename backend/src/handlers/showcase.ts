@@ -10,6 +10,7 @@ import {
   type ShowcaseAssetRow,
   type ShowcaseProjectRow,
 } from "../utils/showcaseCatalogue";
+import { hydrateSegmentMetadata } from "../services/segmentMetadataStore";
 
 const client = new DynamoDBClient({});
 const docClient = DynamoDBDocumentClient.from(client);
@@ -114,6 +115,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     });
     const projects = (projectRows[PROJECTS_TABLE] ??
       []) as unknown as ShowcaseProjectRow[];
+    await Promise.all(projects.map((p) => hydrateSegmentMetadata(p as unknown as Record<string, unknown>)));
 
     const assetIds = [
       ...new Set(
