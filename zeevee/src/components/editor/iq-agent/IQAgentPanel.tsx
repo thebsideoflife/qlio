@@ -13,6 +13,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   AlertCircle,
   ArrowUp,
+  ChevronDown,
+  ChevronRight,
   CircleSlash,
   Loader2,
   RotateCw,
@@ -23,7 +25,10 @@ import {
 import { cn } from "@/lib/utils";
 import { AgentThread } from "./AgentThread";
 import { BriefControls } from "./BriefControls";
-import { StoryMapSection } from "./StoryMapSection";
+import { StoryCard } from "./StoryCard";
+import { useStoryContext } from "@/hooks/useStoryContext";
+import { stampLabelOf } from "@/lib/runbooks";
+import { Link } from "react-router-dom";
 import type { RootState } from "@/store/store";
 import { PromptsEditor } from "./PromptsEditor";
 import { STAGE_LABELS, type AgentBrief } from "@/services/agentTypes";
@@ -47,6 +52,8 @@ function briefToMetadata(brief: AgentBrief): GenerationMetadata {
     minSegmentDuration: brief.minSegmentDuration ?? null,
     maxSegmentDuration: brief.maxSegmentDuration ?? null,
     targetPercent: brief.targetPercent ?? null,
+    keepLevel: brief.keepLevel ?? null,
+    medium: brief.medium ?? null,
   };
 }
 
@@ -58,8 +65,10 @@ export interface IQAgentPanelProps {
   onAutoFrameChange: (enabled: boolean) => void;
   targetAspectRatio: string;
   onPlatformChange?: (platform: string) => void;
-  /** Move the playhead (Story Map rows seek). */
+  /** Move the playhead. */
   onSeek?: (time: number) => void;
+  /** Open the full-screen Story view. */
+  onOpenStory?: () => void;
 }
 
 export function IQAgentPanel({
@@ -70,11 +79,13 @@ export function IQAgentPanel({
   onAutoFrameChange,
   targetAspectRatio,
   onPlatformChange,
-  onSeek,
+  onOpenStory,
 }: IQAgentPanelProps) {
   const dispatch = useDispatch();
   const assetId = useSelector((s: RootState) => s.editor.assetId);
   const [inputs, setInputs] = useState<AgentBrief | null>(null);
+  const storyCtx = useStoryContext(assetId);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [draft, setDraft] = useState("");
   // Skip hydrate publish so opening a project does not mark the editor dirty.
   const persistReadyRef = useRef(false);
@@ -177,32 +188,45 @@ export function IQAgentPanel({
         <div className="p-4 space-y-4">
           {/* --- Inputs --------------------------------------------------- */}
           <div className="space-y-5">
-            {!hasThread && (
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                Set the shape of the cut, then start. You can talk to the editor
-                at any point — while it's working or after it's done.
-              </p>
-            )}
-            <StoryMapSection assetId={assetId} disabled={agent.isRunning} onSeek={(t) => onSeek?.(t)} />
+            <StoryCard ctx={storyCtx} onOpenStory={() => onOpenStory?.()} disabled={agent.isRunning} />
             <BriefControls
               disabled={agent.isRunning}
               savedInputs={savedInputs}
+              ctx={storyCtx}
               onPlatformChange={onPlatformChange}
               onChange={setInputs}
             />
-            <div className="flex items-center justify-between">
-              <Label
-                htmlFor="agent-auto-frame"
-                className="text-xs font-semibold text-muted-foreground cursor-pointer"
+            <div className="border-t border-border pt-3">
+              <button
+                type="button"
+                onClick={() => setAdvancedOpen((o) => !o)}
+                className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                aria-expanded={advancedOpen}
               >
-                Auto-frame when the cut changes
-              </Label>
-              <Switch
-                id="agent-auto-frame"
-                checked={autoFrameEnabled}
-                onCheckedChange={onAutoFrameChange}
-                disabled={agent.isRunning}
-              />
+                {advancedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                Advanced
+              </button>
+              {advancedOpen && (
+                <div className="mt-3 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="agent-auto-frame" className="cursor-pointer text-xs text-muted-foreground">
+                      Auto-frame when the cut changes
+                    </Label>
+                    <Switch
+                      id="agent-auto-frame"
+                      checked={autoFrameEnabled}
+                      onCheckedChange={onAutoFrameChange}
+                      disabled={agent.isRunning}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Follows {storyCtx.runbook ? stampLabelOf(storyCtx.runbook.stamp) : "the Cut runbook"}.{" "}
+                    <Link to="/runbooks" className="text-brand-700 hover:underline dark:text-brand-300">
+                      Runbooks
+                    </Link>
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -260,7 +284,7 @@ export function IQAgentPanel({
               ) : (
                 <Sparkles className="w-4 h-4 mr-2" />
               )}
-              Start cutting
+              Cut it
             </Button>
           </div>
         ) : (

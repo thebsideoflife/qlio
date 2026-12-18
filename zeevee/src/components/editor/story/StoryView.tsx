@@ -2,6 +2,7 @@ import { type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, us
 import { Loader2, PanelRight, Plus, Sparkles, X as CloseIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { StoryMapSection } from "@/components/editor/iq-agent/StoryMapSection";
 import { getStoryMap, type StoryMap, type StoryMapResponse, type StoryUnit } from "@/services/api";
 import {
   characterLanes,
@@ -176,7 +177,7 @@ export function StoryView({
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [focusLane, setFocusLane] = useState<string | null>(null);
   const [prefs, setPrefsState] = useState<ViewPrefs>(readPrefs);
-  const [tab, setTab] = useState<"chapters" | "highlights" | "characters">("chapters");
+  const [tab, setTab] = useState<"chapters" | "highlights" | "characters" | "units">("chapters");
   const [wrapRef, size] = useSize<HTMLDivElement>();
   const width = size.width;
   const dragStart = useRef<{ x: number; t: number } | null>(null);
@@ -486,11 +487,18 @@ export function StoryView({
                   const on = i === currentHighlight;
                   return (
                     <g key={`h${i}`} onClick={() => onSeek(m.time)} className="cursor-pointer">
-                      <circle cx={mx(m)} cy={yMoments + 15} r={on ? 12 : 10.5} fill="#141413" stroke={on ? "#FF6A33" : "#ECBC6C"} strokeWidth={on ? 2.5 : 1.5} />
+                      <circle
+                        cx={mx(m)}
+                        cy={yMoments + 15}
+                        r={on ? 12 : 10.5}
+                        fill={m.storyPoint ? "#6E4A20" : "#141413"}
+                        stroke={on ? "#FF6A33" : m.storyPoint ? "#F6DDB0" : "#ECBC6C"}
+                        strokeWidth={on ? 2.5 : m.storyPoint ? 2.25 : 1.5}
+                      />
                       <text x={mx(m)} y={yMoments + 19.5} textAnchor="middle" className="pointer-events-none fill-stone-100 text-[11.5px] font-semibold">
                         {i + 1}
                       </text>
-                      <title>{`${clock(m.time)} ${m.why}`}</title>
+                      <title>{`${clock(m.time)}${m.storyPoint ? " · Story point (a cut keeps it)" : ""} · ${m.why}`}</title>
                     </g>
                   );
                 })}
@@ -619,6 +627,11 @@ export function StoryView({
                   {f.label}
                 </span>
               ))}
+            {L.moments && highlights.some((m) => m.storyPoint) && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full border-2 border-[#F6DDB0] bg-[#6E4A20]" /> Story point
+              </span>
+            )}
             {L.moments && deaths.length > 0 && (
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rotate-45 bg-[#E5484D]" /> Death
@@ -642,6 +655,7 @@ export function StoryView({
                   ["chapters", `Chapters (${chapters.length})`],
                   ["highlights", `Highlights (${highlights.length})`],
                   ["characters", `People (${allLanes.length})`],
+                  ["units", "Edit"],
                 ] as const
               ).map(([k, label]) => (
                 <button
@@ -677,6 +691,13 @@ export function StoryView({
                     </li>
                   ))}
                 </ol>
+              )}
+
+              {tab === "units" && (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">Correct the story beats: rename, merge with the next, or split. Every cut starts from these.</p>
+                  <StoryMapSection assetId={assetId} disabled={false} onSeek={onSeek} />
+                </div>
               )}
 
               {tab === "highlights" && (

@@ -126,6 +126,8 @@ export interface GenerationMetadata {
   minSegmentDuration?: number | null;
   maxSegmentDuration?: number | null;
   targetPercent?: number | null;
+  keepLevel?: number | null;
+  medium?: "phone" | "tv" | null;
 }
 
 const GENERATION_META_KEYS: (keyof GenerationMetadata)[] = [
@@ -137,6 +139,8 @@ const GENERATION_META_KEYS: (keyof GenerationMetadata)[] = [
   "minSegmentDuration",
   "maxSegmentDuration",
   "targetPercent",
+  "keepLevel",
+  "medium",
 ];
 
 function generationMetadataEqual(

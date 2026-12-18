@@ -943,6 +943,13 @@ export interface StoryUnit {
   outerEnd: number;
   edgeIn: "clean" | "ok" | "tight";
   edgeOut: "clean" | "ok" | "tight";
+  /** Story Map v4: what it does for the story, and the cut fields the runbook uses. */
+  contribution?: "core" | "supporting" | "connective" | "detour" | "plumbing" | null;
+  endsOn?: "unresolved" | "resolved" | null;
+  endsWith?: string | null;
+  cutBefore?: Array<{ sentence: string; why: string }>;
+  quotes?: Array<{ sentence: string; text: string }>;
+  opener?: "strong" | "weak" | null;
 }
 
 export interface StoryMap {
@@ -960,7 +967,9 @@ export interface StoryMap {
   ending: { summary: string; sentence: string | null } | null;
   acts?: StorySpan[];
   chapters?: StorySpan[];
-  moments: Array<{ sentence: string; kind: string; why: string; time: number }>;
+  moments: Array<{ sentence: string; kind: string; why: string; time: number; storyPoint?: boolean }>;
+  /** How much a microseries should keep (1 Everything … 5 Re-author), suggested from the story. */
+  keepLevel?: { level: number; why: string } | null;
   units: StoryUnit[];
   sentences: StorySentence[];
   dialogueCoverage: number;
@@ -1062,3 +1071,98 @@ export const startEval = async (opts: { rubric: boolean }): Promise<string> => {
   const response = await axios.post(`${API_URL}/evals`, opts, { headers: getAuthHeaders() });
   return response.data.reportId;
 };
+
+// ============================================================================
+// Runbooks: the method each job follows, stored as versioned data
+// ============================================================================
+
+export type RunbookScope = { kind: "global" } | { kind: "category"; value: string } | { kind: "asset"; value: string };
+
+export interface KeepLevel {
+  level: number;
+  name: string;
+  blurb: string;
+  min: number;
+  max: number;
+}
+
+export interface CutSettings {
+  scene: { min: number; max: number; aim: number };
+  openingScenes: Array<{ min: number; max: number; aim: number; hookWeight: number }>;
+  firstHookWithinSec: number;
+  leadInMaxSec: number;
+  keepLevels: KeepLevel[];
+  suggestedLevel: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface RunbookEntry {
+  id: string;
+  name: string;
+  job: "cut";
+  scope: RunbookScope;
+  liveVersion: number | null;
+  versions: Array<{ version: number; createdAt: string; note: string }>;
+  updatedAt: string;
+}
+
+export interface RunbookVersion {
+  id: string;
+  version: number;
+  createdAt: string;
+  note: string;
+  body: string;
+  settings: Partial<CutSettings>;
+}
+
+export interface ResolvedRunbook {
+  job: "cut";
+  settings: CutSettings;
+  body: string;
+  stamp: Array<{ id: string; name: string; version: number; scope: RunbookScope }>;
+}
+
+export const listRunbooks = async (): Promise<{ runbooks: RunbookEntry[]; defaults: { cut: CutSettings }; categories: string[] }> => {
+  const response = await axios.get(`${API_URL}/runbooks`, { headers: getAuthHeaders() });
+  return response.data;
+};
+
+export const getRunbook = async (id: string, version?: number): Promise<{ runbook: RunbookEntry; version: RunbookVersion }> => {
+  const response = await axios.get(`${API_URL}/runbooks/${id}`, { headers: getAuthHeaders(), params: version ? { version } : undefined });
+  return response.data;
+};
+
+export const createRunbook = async (input: { name: string; scope: RunbookScope; body: string; settings: Partial<CutSettings>; note?: string }): Promise<RunbookEntry> => {
+  const response = await axios.post(`${API_URL}/runbooks`, { job: "cut", ...input }, { headers: getAuthHeaders() });
+  return response.data.runbook;
+};
+
+export const saveRunbookVersion = async (
+  id: string,
+  input: { body: string; settings: Partial<CutSettings>; note?: string; name?: string; publish?: boolean },
+): Promise<RunbookEntry> => {
+  const response = await axios.post(`${API_URL}/runbooks/${id}`, { action: "version", ...input }, { headers: getAuthHeaders() });
+  return response.data.runbook;
+};
+
+/** Make a version live (also how a rollback is done); null switches a scoped runbook off. */
+export const publishRunbookVersion = async (id: string, version: number | null): Promise<RunbookEntry> => {
+  const response = await axios.post(`${API_URL}/runbooks/${id}`, { action: "publish", version }, { headers: getAuthHeaders() });
+  return response.data.runbook;
+};
+
+/** The runbook a cut of this title would follow. */
+export const resolveRunbook = async (target: { category?: string | null; assetId?: string | null }): Promise<ResolvedRunbook> => {
+  const response = await axios.get(`${API_URL}/runbooks/resolve`, {
+    headers: getAuthHeaders(),
+    params: { ...(target.category ? { category: target.category } : {}), ...(target.assetId ? { assetId: target.assetId } : {}) },
+  });
+  return response.data;
+};
+
+/** Why a runbook request failed, in the server's words when it gave them. */
+export function runbookError(err: unknown): string {
+  const data = (err as { response?: { data?: { error?: string; details?: string[] } } })?.response?.data;
+  if (data?.error) return data.details?.length ? `${data.error}: ${data.details.join("; ")}` : data.error;
+  return err instanceof Error ? err.message : "Something went wrong.";
+}

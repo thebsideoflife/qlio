@@ -3,6 +3,7 @@ import {
   LogOut,
   KeyRound,
   Gauge,
+  BookMarked,
   Search,
   ChevronRight,
   Film,
@@ -227,6 +228,10 @@ export function MainLayout({ children }: MainLayoutProps) {
               <DropdownMenuItem onClick={() => navigate("/evals")}>
                 <Gauge className="mr-2 h-4 w-4" />
                 Pipeline evals
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => navigate("/runbooks")}>
+                <BookMarked className="mr-2 h-4 w-4" />
+                Runbooks
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setIsPasswordOpen(true)}>
                 <KeyRound className="mr-2 h-4 w-4" />

@@ -1,125 +1,58 @@
 /**
- * Input controls that open a run. Defaults handed to the agent — anything the
- * producer says in the thread overrides them.
+ * The three things a cut needs from the producer: where it's going, the
+ * longest scene, and how much to keep. Every cut is a microseries cut by the
+ * runbook; the keep levels and the suggestion come from the runbook and the
+ * Story Map. Anything said in the thread still overrides these.
  *
  * Hydrated from `project.metadata` only (via savedInputs).
  */
 
 import { BRIEF_INSTRUCTIONS_EVENT, BRIEF_INSTRUCTIONS_MAX } from "@/lib/briefEvents";
 import { useEffect, useRef, useState } from "react";
-import { Label } from "@/components/ui/label";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
-  Film,
-  FileQuestion,
-  LayoutGrid,
-  ListVideo,
-  PlayCircle,
-  Repeat,
-  Scissors,
-  Smartphone,
-  Sparkles,
-  Tv,
-} from "lucide-react";
-import { FaFacebook, FaInstagram, FaTiktok } from "react-icons/fa";
-import { SiYoutubeshorts } from "react-icons/si";
+import { Monitor, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { LucideIcon } from "lucide-react";
-import type { IconType } from "react-icons";
 import type { AgentBrief } from "@/services/agentTypes";
+import type { KeepLevel } from "@/services/api";
 import type { GenerationMetadata } from "@/store/editorSlice";
+import type { StoryContext } from "@/hooks/useStoryContext";
 
-export type Option = {
-  value: string;
-  label: string;
-  icon: LucideIcon | IconType;
-  tooltip: string;
-  disabled?: boolean;
-};
-
-const ASSET_TYPES: Option[] = [
-  { value: "tv", label: "TV", icon: Tv, tooltip: "Television series" },
-  { value: "movie", label: "Movie", icon: Film, tooltip: "Feature film" },
-  { value: "other", label: "Other", icon: FileQuestion, tooltip: "Other content" },
+/** The runbook's levels, used until the live runbook loads. */
+const FALLBACK_LEVELS: KeepLevel[] = [
+  { level: 1, name: "Everything", blurb: "Only credits, recaps and dead air go", min: 0.95, max: 1 },
+  { level: 2, name: "Tighten", blurb: "Trims slow entrances, walks and transitions", min: 0.8, max: 0.9 },
+  { level: 3, name: "Condense", blurb: "Drops side plots", min: 0.5, max: 0.7 },
+  { level: 4, name: "Distill", blurb: "Keeps only what changes the story", min: 0.2, max: 0.4 },
+  { level: 5, name: "Re-author", blurb: "Just the main arc, for padded formats", min: 0.05, max: 0.15 },
 ];
 
-const PLATFORMS: Option[] = [
-  { value: "mobile", label: "Mobile", icon: Smartphone, tooltip: "Mobile app" },
-  { value: "tv", label: "Smart TV", icon: Tv, tooltip: "Connected TV" },
-  { value: "tiktok", label: "TikTok", icon: FaTiktok, tooltip: "TikTok", disabled: true },
-  { value: "ig", label: "Reels", icon: FaInstagram, tooltip: "Instagram Reels", disabled: true },
-  { value: "shorts", label: "Shorts", icon: SiYoutubeshorts, tooltip: "YouTube Shorts", disabled: true },
-  { value: "facebook", label: "Facebook", icon: FaFacebook, tooltip: "Facebook", disabled: true },
-];
-
-const FORMATS: Option[] = [
-  { value: "compact_video", label: "Compact", icon: Scissors, tooltip: "Condense the whole video" },
-  { value: "highlights", label: "Highlights", icon: Sparkles, tooltip: "Best moments only" },
-  { value: "episode_recap", label: "Ep Recap", icon: Repeat, tooltip: "Previously on… 4–6 beats, ~90s" },
-  { value: "full_video", label: "Full Video", icon: LayoutGrid, tooltip: "Split into chapters" },
-  { value: "trailer", label: "Trailer", icon: PlayCircle, tooltip: "Promo preview", disabled: true },
-  { value: "season_recap", label: "Season Recap", icon: ListVideo, tooltip: "Season summary", disabled: true },
-];
-
-const SEGMENT_DURATION_DEFAULTS: Record<string, { min: number; max: number }> = {
-  highlights: { min: 5, max: 30 },
-  compact_video: { min: 60, max: 180 },
-  full_video: { min: 60, max: 180 },
-  trailer: { min: 60, max: 180 },
-  episode_recap: { min: 10, max: 20 },
-  season_recap: { min: 60, max: 180 },
-};
-
-const RETAIN_OPTIONS = [
-  { value: "auto", label: "Auto", tooltip: "The editor decides" },
-  { value: "25", label: "25%", tooltip: "A quarter of the source" },
-  { value: "50", label: "50%", tooltip: "Half of the source" },
-  { value: "75", label: "75%", tooltip: "Three quarters" },
-];
-
-const DEFAULT_ASSET_TYPE = "tv";
-const DEFAULT_PLATFORM = "mobile";
-const DEFAULT_FORMAT = "compact_video";
+const LONGEST = [60, 90, 120, 150, 180, 240];
+const DEFAULT_LONGEST = 180;
 
 export interface BriefControlsProps {
   disabled: boolean;
   savedInputs?: GenerationMetadata | null;
+  ctx: StoryContext;
   onPlatformChange?: (platform: string) => void;
   onChange: (brief: AgentBrief) => void;
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
+function clock(sec: number): string {
+  const s = Math.round(sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function resolveFormat(candidate: string | undefined | null): string {
-  if (!candidate) return DEFAULT_FORMAT;
-  const option = FORMATS.find((o) => o.value === candidate);
-  return option && !option.disabled ? candidate : DEFAULT_FORMAT;
-}
-
-export function BriefControls({
-  disabled,
-  savedInputs,
-  onPlatformChange,
-  onChange,
-}: BriefControlsProps) {
-  const [assetType, setAssetType] = useState(DEFAULT_ASSET_TYPE);
-  const [platform, setPlatform] = useState(DEFAULT_PLATFORM);
-  const [format, setFormat] = useState(DEFAULT_FORMAT);
-  const [retain, setRetain] = useState("auto");
-  const [minDuration, setMinDuration] = useState(
-    SEGMENT_DURATION_DEFAULTS[DEFAULT_FORMAT].min,
-  );
-  const [maxDuration, setMaxDuration] = useState(
-    SEGMENT_DURATION_DEFAULTS[DEFAULT_FORMAT].max,
-  );
+export function BriefControls({ disabled, savedInputs, ctx, onPlatformChange, onChange }: BriefControlsProps) {
+  const [medium, setMedium] = useState<"phone" | "tv">("phone");
+  const [longest, setLongest] = useState(DEFAULT_LONGEST);
+  /** null: follow the suggestion. */
+  const [level, setLevel] = useState<number | null>(null);
   const [userPrompt, setUserPrompt] = useState("");
-  // "Make a cut about…" from the Story view fills the instructions
+  const [publishReady, setPublishReady] = useState(false);
+  const didHydrateRef = useRef(false);
+
+  // "Make a cut about…" from the Story view fills the notes
   useEffect(() => {
     const onInstructions = (e: Event) => {
       const text = (e as CustomEvent<string>).detail;
@@ -128,295 +61,167 @@ export function BriefControls({
     window.addEventListener(BRIEF_INSTRUCTIONS_EVENT, onInstructions);
     return () => window.removeEventListener(BRIEF_INSTRUCTIONS_EVENT, onInstructions);
   }, []);
-  // Hold onChange until project.metadata has been applied once.
-  const [publishReady, setPublishReady] = useState(false);
 
-  const didHydrateRef = useRef(false);
-  const hydratedFormatRef = useRef<string | null>(null);
-  const platformTouchedRef = useRef(false);
-
-  // Restore from project.metadata when it arrives. Allow one follow-up pass
-  // when a real format migrates in after a stub-only first hydrate.
+  // Restore from project.metadata once. Older projects map onto the new questions.
   useEffect(() => {
-    if (!savedInputs) return;
-
-    const incomingFormat = savedInputs.format ?? savedInputs.purpose ?? null;
-    const shouldHydrate =
-      !didHydrateRef.current ||
-      (!hydratedFormatRef.current && Boolean(incomingFormat));
-    if (!shouldHydrate) return;
-
+    if (!savedInputs || didHydrateRef.current) return;
     didHydrateRef.current = true;
-    if (incomingFormat) hydratedFormatRef.current = String(incomingFormat);
-
-    const restoredFormat = resolveFormat(incomingFormat);
-    setFormat(restoredFormat);
-
-    const defaults =
-      SEGMENT_DURATION_DEFAULTS[restoredFormat] ??
-      SEGMENT_DURATION_DEFAULTS.compact_video;
-    setMinDuration(
-      typeof savedInputs.minSegmentDuration === "number"
-        ? savedInputs.minSegmentDuration
-        : defaults.min,
-    );
-    setMaxDuration(
-      typeof savedInputs.maxSegmentDuration === "number"
-        ? savedInputs.maxSegmentDuration
-        : defaults.max,
-    );
-    setRetain(
-      savedInputs.targetPercent != null &&
-        savedInputs.targetPercent > 0 &&
-        savedInputs.targetPercent <= 100
-        ? String(savedInputs.targetPercent)
-        : "auto",
-    );
-    if (
-      savedInputs.assetType &&
-      ASSET_TYPES.some((o) => o.value === savedInputs.assetType)
-    ) {
-      setAssetType(savedInputs.assetType);
+    const m = savedInputs.medium ?? (savedInputs.platform === "tv" ? "tv" : "phone");
+    setMedium(m);
+    onPlatformChange?.(m === "tv" ? "tv" : "mobile");
+    if (typeof savedInputs.maxSegmentDuration === "number" && savedInputs.maxSegmentDuration > 0) {
+      const nearest = LONGEST.reduce((a, b) => (Math.abs(b - savedInputs.maxSegmentDuration!) < Math.abs(a - savedInputs.maxSegmentDuration!) ? b : a));
+      setLongest(nearest);
     }
-    if (
-      !platformTouchedRef.current &&
-      savedInputs.platform &&
-      PLATFORMS.some((o) => o.value === savedInputs.platform)
-    ) {
-      setPlatform(savedInputs.platform);
-      onPlatformChange?.(savedInputs.platform);
+    if (typeof savedInputs.keepLevel === "number") setLevel(savedInputs.keepLevel);
+    else if (typeof savedInputs.targetPercent === "number" && savedInputs.targetPercent > 0) {
+      // Old "Retain %" → the level whose range is nearest
+      const share = savedInputs.targetPercent / 100;
+      const nearest = FALLBACK_LEVELS.reduce((a, b) => (Math.abs((b.min + b.max) / 2 - share) < Math.abs((a.min + a.max) / 2 - share) ? b : a));
+      setLevel(nearest.level);
     }
     setUserPrompt(savedInputs.userPrompt?.trim() ?? "");
     setPublishReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedInputs]);
 
+  const map = ctx.story?.status === "ready" ? ctx.story.map : null;
+  const levels = ctx.runbook?.settings.keepLevels?.length ? ctx.runbook.settings.keepLevels : FALLBACK_LEVELS;
+  const suggestedLevel = map?.keepLevel?.level ?? (ctx.kind ? ctx.runbook?.settings.suggestedLevel?.[ctx.kind] : undefined) ?? 2;
+  const suggestedWhy = map?.keepLevel?.why ?? (ctx.kind ? `usual for a ${ctx.kind === "tv" ? "TV episode" : ctx.kind === "movie" ? "feature film" : ctx.kind}` : null);
+  const chosen = level ?? suggestedLevel;
+  const current = levels.find((l) => l.level === chosen) ?? levels[1];
+
   useEffect(() => {
     if (!publishReady) return;
     onChange({
-      format,
-      assetType,
-      platform,
-      targetPercent: retain === "auto" ? null : Number.parseInt(retain, 10),
-      minSegmentDuration: minDuration,
-      maxSegmentDuration: maxDuration,
+      format: "microseries",
+      assetType: ctx.kind === "movie" ? "movie" : ctx.kind === "tv" ? "tv" : "other",
+      platform: medium === "tv" ? "tv" : "mobile",
+      medium,
+      keepLevel: level,
+      targetPercent: null,
+      minSegmentDuration: null,
+      maxSegmentDuration: longest,
       userPrompt: userPrompt.trim() || undefined,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    publishReady,
-    format,
-    assetType,
-    platform,
-    retain,
-    minDuration,
-    maxDuration,
-    userPrompt,
-  ]);
+  }, [publishReady, medium, longest, level, userPrompt, ctx.kind]);
 
-  const handleFormatChange = (next: string) => {
-    setFormat(next);
-    const defaults =
-      SEGMENT_DURATION_DEFAULTS[next] ?? SEGMENT_DURATION_DEFAULTS.compact_video;
-    setMinDuration(defaults.min);
-    setMaxDuration(defaults.max);
-    if (next === "compact_video") setRetain("auto");
-  };
-
-  const maxLength = BRIEF_INSTRUCTIONS_MAX;
+  const duration = map?.duration ?? null;
+  const estimate = (() => {
+    if (!duration) return null;
+    const kept = duration * ((current.min + current.max) / 2);
+    const aim = Math.min(ctx.runbook?.settings.scene.aim ?? 120, longest * 0.75);
+    const scenes = Math.max(1, Math.round(kept / aim));
+    return `About ${scenes} scene${scenes === 1 ? "" : "s"}, ${clock(kept)} in all`;
+  })();
 
   return (
-    <div className={cn("space-y-5", disabled && "opacity-60 pointer-events-none")}>
-      <Field label="Asset Type">
-        <OptionGrid options={ASSET_TYPES} value={assetType} onSelect={setAssetType} />
-      </Field>
-
-      <Field label="Dist. Platform">
-        <OptionGrid
-          options={PLATFORMS}
-          value={platform}
-          onSelect={(value) => {
-            platformTouchedRef.current = true;
-            setPlatform(value);
-            onPlatformChange?.(value);
-          }}
-        />
-      </Field>
-
-      <Field label="Format">
-        <OptionGrid options={FORMATS} value={format} onSelect={handleFormatChange} />
-      </Field>
-      {format === "compact_video" && (
-        <Field label="Retain" hint="How much of the source should survive the cut">
-          <div className="flex flex-wrap gap-2">
-            {RETAIN_OPTIONS.map((opt) => (
-              <Tooltip key={opt.value}>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => setRetain(opt.value)}
-                    className={cn(
-                      "px-4 py-2 rounded-lg text-sm font-medium transition-all border-2",
-                      retain === opt.value
-                        ? "bg-brand-500/10 border-brand-500 text-brand-700 dark:text-brand-300"
-                        : "bg-card border-border hover:border-brand-400 text-foreground",
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{opt.tooltip}</TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
-        </Field>
-      )}
-
-      <Field
-        label="Segment Duration"
-        hint="Bounds the editor works to. It will flag anything outside them."
-      >
-        <div className="flex gap-3">
-          <NumberField
-            label="Min (sec)"
-            value={minDuration}
-            onCommit={(v) => setMinDuration(clamp(v, 1, maxDuration - 1))}
-          />
-          <NumberField
-            label="Max (sec)"
-            value={maxDuration}
-            onCommit={(v) => setMaxDuration(clamp(v, minDuration + 1, 3600))}
-          />
+    <section className={cn("space-y-5", disabled && "pointer-events-none opacity-60")}>
+      <Question label="Where is it going?">
+        <div className="grid grid-cols-2 gap-2">
+          {(
+            [
+              { value: "phone", label: "Phone", sub: "Vertical 9:16", icon: Smartphone },
+              { value: "tv", label: "TV", sub: "Horizontal 16:9", icon: Monitor },
+            ] as const
+          ).map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={medium === o.value}
+              onClick={() => {
+                setMedium(o.value);
+                onPlatformChange?.(o.value === "tv" ? "tv" : "mobile");
+              }}
+              className={cn(
+                "flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                medium === o.value ? "border-brand-500 bg-brand-500/10" : "border-border hover:border-brand-400",
+              )}
+            >
+              <o.icon className={cn("h-5 w-5 shrink-0", medium === o.value ? "text-brand-600 dark:text-brand-300" : "text-muted-foreground")} />
+              <span>
+                <span className="block text-sm font-medium">{o.label}</span>
+                <span className="block text-[11px] text-muted-foreground">{o.sub}</span>
+              </span>
+            </button>
+          ))}
         </div>
-      </Field>
+      </Question>
 
-      <Field label="Instructions" hint="Optional. Anything the editor should know.">
-        <textarea
-          value={userPrompt}
-          onChange={(e) => setUserPrompt(e.target.value.slice(0, maxLength))}
-          onKeyDown={(e) => e.stopPropagation()}
-          placeholder="e.g. Keep the Mara/Elias thread and drop the subplot entirely."
-          className="w-full h-28 px-3 py-2.5 text-sm rounded-lg bg-card border-2 border-dashed border-border focus:border-brand-400 focus:border-solid focus:outline-none resize-y placeholder:text-muted-foreground/50"
-        />
-      </Field>
-    </div>
-  );
-}
+      <Question label="Longest scene" hint="Scenes 1–3 run shorter to hook viewers.">
+        <div className="flex flex-wrap gap-1.5">
+          {LONGEST.map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={longest === s}
+              onClick={() => setLongest(s)}
+              className={cn(
+                "rounded-full border px-3 py-1 text-sm tabular-nums transition-colors",
+                longest === s ? "border-brand-500 bg-brand-500/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`}
+            </button>
+          ))}
+        </div>
+      </Question>
 
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-2">
-      <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-        {label}
-      </Label>
-      {children}
-      {hint && <p className="text-[11px] text-muted-foreground/70">{hint}</p>}
-    </div>
-  );
-}
-
-function OptionGrid({
-  options,
-  value,
-  onSelect,
-}: {
-  options: Option[];
-  value: string;
-  onSelect: (value: string) => void;
-}) {
-  return (
-    <div className="grid grid-cols-3 gap-2">
-      {options.map((opt) => {
-        const selected = value === opt.value;
-        const isDisabled = opt.disabled === true;
-        return (
-          <Tooltip key={opt.value}>
-            <TooltipTrigger asChild>
+      <Question label="How much to keep">
+        <div className="space-y-1">
+          {levels.map((l) => {
+            const on = l.level === chosen;
+            return (
               <button
+                key={l.level}
                 type="button"
-                disabled={isDisabled}
-                onClick={() => !isDisabled && onSelect(opt.value)}
+                aria-pressed={on}
+                onClick={() => setLevel(l.level === suggestedLevel ? null : l.level)}
                 className={cn(
-                  "flex flex-col items-center gap-1 p-2.5 rounded-lg border-2 transition-all",
-                  isDisabled && "cursor-not-allowed opacity-50",
-                  selected && !isDisabled
-                    ? "bg-brand-500/10 border-brand-500 text-brand-700 dark:text-brand-300"
-                    : "bg-card border-border hover:border-brand-400",
+                  "flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
+                  on ? "border-brand-500 bg-brand-500/10" : "border-transparent hover:bg-muted",
                 )}
               >
-                <opt.icon
-                  className={cn(
-                    "h-5 w-5",
-                    selected && !isDisabled ? "text-white" : "text-muted-foreground",
-                  )}
-                />
-                <span
-                  className={cn(
-                    "text-[10px] font-semibold leading-tight text-center",
-                    selected && !isDisabled ? "text-white" : "text-foreground",
-                  )}
-                >
-                  {opt.label}
+                <span className={cn("mt-1 h-3 w-3 shrink-0 rounded-full border-2", on ? "border-brand-500 bg-brand-500" : "border-muted-foreground/50")} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className="text-sm font-medium">{l.name}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {Math.round(l.min * 100)}–{Math.round(l.max * 100)}%
+                    </span>
+                    {l.level === suggestedLevel && <span className="rounded bg-gold-500/20 px-1.5 text-[10px] font-medium text-gold-700 dark:text-gold-300">Suggested</span>}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">{l.blurb}</span>
                 </span>
               </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {isDisabled ? "Coming soon" : opt.tooltip}
-            </TooltipContent>
-          </Tooltip>
-        );
-      })}
-    </div>
+            );
+          })}
+        </div>
+        {chosen === suggestedLevel && suggestedWhy && <p className="text-xs text-muted-foreground">Suggested because: {suggestedWhy}</p>}
+        {estimate && <p className="text-sm">{estimate}</p>}
+      </Question>
+
+      <Question label="Notes" hint="Optional. Anything the editor should know.">
+        <textarea
+          value={userPrompt}
+          onChange={(e) => setUserPrompt(e.target.value.slice(0, BRIEF_INSTRUCTIONS_MAX))}
+          onKeyDown={(e) => e.stopPropagation()}
+          placeholder="e.g. Keep the Mara and Elias thread; drop the subplot."
+          className="h-20 w-full resize-y rounded-lg border border-border bg-card px-3 py-2.5 text-sm placeholder:text-muted-foreground/50 focus:border-brand-400 focus:outline-none"
+        />
+      </Question>
+    </section>
   );
 }
 
-function NumberField({
-  label,
-  value,
-  onCommit,
-}: {
-  label: string;
-  value: number;
-  onCommit: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  const [lastValue, setLastValue] = useState(value);
-  if (lastValue !== value) {
-    setLastValue(value);
-    setDraft(String(value));
-  }
-
-  const commit = () => {
-    const parsed = Number.parseInt(draft, 10);
-    if (Number.isFinite(parsed)) onCommit(parsed);
-    setDraft(String(value));
-  };
-
+function Question({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex-1">
-      <label className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide mb-1 block">
-        {label}
-      </label>
-      <input
-        type="text"
-        inputMode="numeric"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === "Enter") commit();
-        }}
-        className="w-full px-3 py-2 text-sm rounded-lg bg-card border-2 border-border focus:border-brand-400 focus:outline-none"
-      />
+    <div className="space-y-2">
+      <p className="text-sm font-semibold">{label}</p>
+      {children}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

@@ -22,6 +22,8 @@ const GENERATION_INPUT_KEYS = [
   "minSegmentDuration",
   "maxSegmentDuration",
   "targetPercent",
+  "keepLevel",
+  "medium",
 ] as const;
 
 export const handler: APIGatewayProxyHandler = async (event) => {

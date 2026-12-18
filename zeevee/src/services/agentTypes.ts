@@ -37,7 +37,11 @@ export type RunStatus =
   | "cancelled";
 
 export interface AgentBrief {
+  /** microseries: the runbook cut. Older projects may still carry compact_video and friends. */
   format: string;
+  /** How much of the title to keep: 1 Everything … 5 Re-author. */
+  keepLevel?: number | null;
+  medium?: "phone" | "tv";
   assetType?: string;
   platform?: string;
   targetPercent?: number | null;
