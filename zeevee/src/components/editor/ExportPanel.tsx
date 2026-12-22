@@ -1,3 +1,4 @@
+import { YouTubePublishButton } from "./YouTubePublishDialog";
 import {
   useState,
   useEffect,
@@ -2264,6 +2265,13 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
                     : "Prepare folder"}
                 </Button>
               )}
+            {allSelectedRenderedAndFresh && !isProcessing && (
+              <YouTubePublishButton
+                projectId={projectId}
+                segmentIds={[...selectedSegmentIds]}
+                disabled={agentRunning}
+              />
+            )}
             {!isProcessing && (
               <Button
                 size="sm"

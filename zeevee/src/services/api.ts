@@ -1176,3 +1176,115 @@ export function runbookError(err: unknown): string {
   if (data?.error) return data.details?.length ? `${data.error}: ${data.details.join("; ")}` : data.error;
   return err instanceof Error ? err.message : "Something went wrong.";
 }
+
+// --- YouTube publishing ---
+
+export interface YouTubeChannel {
+  channelId: string;
+  title: string;
+  thumbnailUrl: string | null;
+  connectedAt: string;
+}
+
+export type YouTubePrivacy = "private" | "unlisted" | "public";
+
+export interface YouTubePublishOptions {
+  privacy: YouTubePrivacy;
+  schedule: { mode: "now" } | { mode: "scheduled"; startAt: string; intervalHours: number };
+  playlist: { mode: "none" } | { mode: "create"; title: string };
+  madeForKids: boolean;
+  categoryId: string;
+  titleStyle: "scene" | "series" | "search";
+}
+
+export interface YouTubeSceneReadiness {
+  segmentId: string;
+  part: number;
+  title: string;
+  duration: number;
+  isShort: boolean;
+  rendered: boolean;
+  current: boolean;
+  thumbnailKey: string | null;
+  hasMetadata: boolean;
+}
+
+export interface YouTubeJobScene {
+  segmentId: string;
+  part: number;
+  title: string;
+  status: "pending" | "uploading" | "uploaded" | "failed";
+  url: string | null;
+  publishAt: string | null;
+  isShort: boolean;
+  thumbnail: "set" | "skipped" | "failed" | null;
+  thumbnailNote: string | null;
+  playlist: "added" | "failed" | null;
+  error: string | null;
+}
+
+export interface YouTubeJob {
+  jobId: string;
+  status: "queued" | "uploading" | "waiting_quota" | "completed" | "completed_with_errors" | "failed" | "cancelled";
+  channelId: string;
+  channelTitle: string;
+  total: number;
+  uploaded: number;
+  failed: number;
+  createdAt: string;
+  updatedAt: string;
+  playlistUrl: string | null;
+  message: string | null;
+  stalled: boolean;
+  scenes: YouTubeJobScene[];
+}
+
+export interface YouTubeProjectStatus {
+  configured: boolean;
+  channels: YouTubeChannel[];
+  categories: Array<{ id: string; label: string }>;
+  scenes: YouTubeSceneReadiness[];
+  vertical: boolean;
+  captionsBurnedIn: boolean;
+  series: string;
+  job: YouTubeJob | null;
+}
+
+export const getYouTubeStatus = async (projectId: string): Promise<YouTubeProjectStatus> => {
+  const response = await axios.get(`${API_URL}/projects/${projectId}/youtube`, { headers: getAuthHeaders() });
+  return response.data;
+};
+
+/** Sends the browser to Google's consent screen; it comes back to returnTo with ?youtube=connected|error. */
+export const connectYouTube = async (returnTo: string): Promise<string> => {
+  const response = await axios.post(`${API_URL}/youtube/connect`, { returnTo }, { headers: getAuthHeaders() });
+  return response.data.authUrl;
+};
+
+export const disconnectYouTube = async (channelId: string): Promise<YouTubeChannel[]> => {
+  const response = await axios.post(`${API_URL}/youtube/disconnect`, { channelId }, { headers: getAuthHeaders() });
+  return response.data.channels;
+};
+
+export const publishToYouTube = async (
+  projectId: string,
+  input: { channelId: string; segmentIds?: string[]; options: YouTubePublishOptions },
+): Promise<YouTubeJob> => {
+  const response = await axios.post(`${API_URL}/projects/${projectId}/youtube/publish`, input, { headers: getAuthHeaders() });
+  return response.data.job;
+};
+
+export const resumeYouTubePublish = async (projectId: string): Promise<void> => {
+  await axios.post(`${API_URL}/projects/${projectId}/youtube/resume`, {}, { headers: getAuthHeaders() });
+};
+
+export const cancelYouTubePublish = async (projectId: string): Promise<void> => {
+  await axios.post(`${API_URL}/projects/${projectId}/youtube/cancel`, {}, { headers: getAuthHeaders() });
+};
+
+/** The server's reason when it gave one. */
+export function youtubeError(err: unknown): string {
+  const data = (err as { response?: { data?: { error?: string } } })?.response?.data;
+  if (data?.error) return data.error;
+  return err instanceof Error ? err.message : "Something went wrong.";
+}
