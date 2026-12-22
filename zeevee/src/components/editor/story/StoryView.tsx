@@ -267,7 +267,9 @@ export function StoryView({
 
   // Row layout: fixed rows first, then the pulse takes the room that's left
   const GAP = 14;
-  const ROW = { acts: 22, chapters: 34, beats: 34, moments: 30, lane: 28, axis: 24 };
+  // Lanes grow a line when we know who plays the characters
+  const withActors = lanes.some((l) => l.performer);
+  const ROW = { acts: 22, chapters: 34, beats: 34, moments: 30, lane: withActors ? 38 : 28, axis: 24 };
   const pulseOn = L.pulse && PULSE_LINES.some((p) => prefs.pulse[p.key] && curves[p.key]);
   const fixed =
     12 +
@@ -544,22 +546,27 @@ export function StoryView({
                   <g key={lane.name} opacity={dim ? 0.25 : 1}>
                     <text
                       x={0}
-                      y={ly + 18}
+                      y={ly + (withActors ? 15 : 18)}
                       className="cursor-pointer fill-stone-200 text-[13px] hover:fill-[#F1C47C]"
                       onClick={() => setFocusLane(focusLane === lane.name ? null : lane.name)}
                     >
-                      <title>{`${lane.name}. ${indexBreakdown(lane)}. Click to focus.`}</title>
-                      {lane.name.length > 17 ? `${lane.name.slice(0, 16)}…` : lane.name}
+                      <title>{`${lane.name}${lane.performer ? ` (${lane.performer})` : ""}. ${indexBreakdown(lane)}. Click to focus.`}</title>
+                      {clip(shortName(lane.name), 17)}
                     </text>
-                    <text x={LABEL_W - 12} y={ly + 18} textAnchor="end" className="fill-muted-foreground text-[12px] tabular-nums">
+                    {lane.performer && (
+                      <text x={0} y={ly + 30} className="pointer-events-none fill-muted-foreground text-[11px]">
+                        {clip(lane.performer, 19)}
+                      </text>
+                    )}
+                    <text x={LABEL_W - 12} y={ly + (withActors ? 15 : 18)} textAnchor="end" className="fill-muted-foreground text-[12px] tabular-nums">
                       <title>{indexBreakdown(lane)}</title>
                       {lane.index}
                     </text>
                     {lane.spans.map((s, k) => (
-                      <rect key={k} x={x(s.start) + 0.5} y={ly + 7} width={Math.max(1, x(s.end) - x(s.start) - 1)} height={14} rx={4} fill={color} opacity={0.8} />
+                      <rect key={k} x={x(s.start) + 0.5} y={ly + (ROW.lane - 14) / 2} width={Math.max(1, x(s.end) - x(s.start) - 1)} height={14} rx={4} fill={color} opacity={0.8} />
                     ))}
                     {prefs.names &&
-                      lane.mentions.map((t, k) => <circle key={k} cx={x(t)} cy={ly + 14} r={2.2} fill="#FAF7F2" opacity={0.9} />)}
+                      lane.mentions.map((t, k) => <circle key={k} cx={x(t)} cy={ly + ROW.lane / 2} r={2.2} fill="#FAF7F2" opacity={0.9} />)}
                   </g>
                 );
               })}
@@ -733,14 +740,17 @@ export function StoryView({
                     <li key={lane.name} className={cn("rounded-md px-2.5 py-2", focusLane === lane.name && "bg-muted")}>
                       <button type="button" className="flex w-full items-center gap-2.5 text-left" onClick={() => setFocusLane(focusLane === lane.name ? null : lane.name)}>
                         <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: LANE_COLORS[i % LANE_COLORS.length] }} />
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{lane.name}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{shortName(lane.name)}</span>
+                          {lane.performer && <span className="block truncate text-xs text-muted-foreground">{lane.performer}</span>}
+                        </span>
                         <span className="text-xs tabular-nums text-muted-foreground" title={indexBreakdown(lane)}>
                           {lane.index}
                         </span>
                       </button>
                       {focusLane === lane.name && (
                         <div className="mt-2 space-y-2 pl-5">
-                          {lane.performer && <p className="text-[13px]">Played by {lane.performer}</p>}
+                          {lane.name.includes("/") && <p className="text-[13px] text-muted-foreground">Also: {lane.name.split("/").slice(1).map((n) => n.trim()).join(", ")}</p>}
                           <IndexBars lane={lane} />
                           <p className="text-[13px] leading-snug text-muted-foreground">{lane.description}</p>
                           {segments.length > 0 && (
@@ -794,4 +804,13 @@ function IndexBars({ lane }: { lane: CharacterLane }) {
       {lane.fame === null && <p className="text-[11px] text-muted-foreground">No matched performer, so fame isn't counted.</p>}
     </div>
   );
+}
+
+/** "Peter Joshua / Alexander Dyle / Adam Canfield" → "Peter Joshua"; the rest shows on hover and in People. */
+function shortName(name: string): string {
+  return name.split("/")[0].trim() || name;
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }

@@ -73,7 +73,8 @@ export function TimelineOverview({
           key={s.id}
           className={cn(
             "absolute top-[3px] bottom-[3px] rounded-[1px] pointer-events-none",
-            s.selected ? "bg-gold-400" : "bg-gold-600/75",
+            // Teal, from the Story view's palette, so the overview reads apart from the gold clips
+            s.selected ? "bg-[#B5DCD1]" : "bg-[#7FB7A8]/80",
           )}
           style={{
             left: `${s.from * 100}%`,
