@@ -123,7 +123,7 @@ export default function Dashboard() {
           if (result?.projectId) openVertical(asset, result.projectId);
         } catch (err) {
           console.error("Failed to create vertical:", err);
-          setActionError("Couldn't create the vertical. Try again.");
+          setActionError("Couldn't create the cut. Try again.");
         } finally {
           setCreatingFor(null);
         }
@@ -240,7 +240,7 @@ export default function Dashboard() {
     } catch (err) {
       console.error("Failed to rename vertical:", err);
       library.renameProject(asset.id, project.projectId, project.title);
-      setActionError("Couldn't rename the vertical. Try again.");
+      setActionError("Couldn't rename the cut. Try again.");
     }
   };
 
@@ -253,7 +253,7 @@ export default function Dashboard() {
       setDeletingVertical(null);
     } catch (err) {
       console.error("Failed to delete vertical:", err);
-      setActionError("Couldn't delete the vertical. Try again.");
+      setActionError("Couldn't delete the cut. Try again.");
     } finally {
       setBusy(false);
     }
@@ -308,7 +308,7 @@ export default function Dashboard() {
       <div className="h-full flex flex-col items-center justify-center gap-4 text-center px-6">
         <h1 className="text-2xl font-semibold tracking-tight">Start with a video</h1>
         <p className="text-muted-foreground max-w-sm">
-          Upload a movie, game, episode or documentary. Qlio finds the moments and cuts them into verticals.
+          Upload a movie, game, episode or documentary. Qlio finds the moments and cuts them into microseries.
         </p>
         <Button size="lg" className="rounded-full" onClick={() => openUpload()}>
           <Upload className="h-4 w-4 mr-2" />
@@ -331,7 +331,7 @@ export default function Dashboard() {
 
       {query && rows.length === 0 && (
         <p className="px-5 sm:px-10 text-muted-foreground">
-          Nothing matches “{params.get("q")}”. Try a title, series or vertical name.
+          Nothing matches “{params.get("q")}”. Try a title, series or cut name.
         </p>
       )}
 
@@ -386,7 +386,7 @@ export default function Dashboard() {
 
       {stillLoading && (
         <p className="px-5 sm:px-10 flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="h-3 w-3 animate-spin" /> Loading verticals
+          <Loader2 className="h-3 w-3 animate-spin" /> Loading cuts
         </p>
       )}
 
@@ -408,14 +408,14 @@ export default function Dashboard() {
             onClick={() => titleActions.onNewVertical(m)}
           >
             {creatingFor === m.id ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Plus className="h-4 w-4 mr-1.5" />}
-            New vertical
+            New Cut
           </Button>
         );
         const grid = (m: Asset) => {
           const verticals = verticalsOf(m);
           return verticals.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">
-              {isAssetReady(m) ? "No verticals yet." : "Still processing."}
+              {isAssetReady(m) ? "No cuts yet." : "Still processing."}
             </p>
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3 py-1 [&>div]:w-full">
@@ -440,8 +440,8 @@ export default function Dashboard() {
                 <DialogTitle className="pr-8">{asset?.series || asset?.title.replace(/\.(mp4|mov|m4v|mkv|webm)$/i, "")}</DialogTitle>
                 <p className="text-sm text-muted-foreground">
                   {members.length > 1
-                    ? `${members.length} titles, ${total} ${total === 1 ? "vertical" : "verticals"}`
-                    : `${asset?.series ? `${asset.title}: ` : ""}${total} ${total === 1 ? "vertical" : "verticals"}`}
+                    ? `${members.length} titles, ${total} ${total === 1 ? "cut" : "cuts"}`
+                    : `${asset?.series ? `${asset.title}: ` : ""}${total} ${total === 1 ? "cut" : "cuts"}`}
                 </p>
               </DialogHeader>
               <div className="-mx-1 px-1 overflow-y-auto">
@@ -495,7 +495,7 @@ export default function Dashboard() {
       <Dialog open={!!renaming} onOpenChange={(o) => !o && setRenaming(null)}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
-            <DialogTitle>Rename vertical</DialogTitle>
+            <DialogTitle>Rename cut</DialogTitle>
           </DialogHeader>
           <Input
             autoFocus
@@ -517,7 +517,7 @@ export default function Dashboard() {
       <Dialog open={!!deletingVertical} onOpenChange={(o) => !o && !busy && setDeletingVertical(null)}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle>Delete “{deletingVertical?.project.title || "Untitled vertical"}”?</DialogTitle>
+            <DialogTitle>Delete “{deletingVertical?.project.title || "Untitled cut"}”?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">Its clips, captions and exports go with it. The source video stays.</p>
           <DialogFooter>
@@ -525,7 +525,7 @@ export default function Dashboard() {
               Cancel
             </Button>
             <Button variant="destructive" onClick={confirmDeleteVertical} disabled={busy}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete vertical"}
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete cut"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -537,7 +537,7 @@ export default function Dashboard() {
             <DialogTitle>Delete “{deletingTitle?.title}”?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            This removes the source video and every vertical made from it. It can't be undone.
+            This removes the source video and every cut made from it. It can't be undone.
           </p>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDeletingTitle(null)} disabled={busy}>

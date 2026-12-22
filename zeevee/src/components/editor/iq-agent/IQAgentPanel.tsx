@@ -1,5 +1,5 @@
 /**
- * The IQ Editor panel: a conversation with the agent that is cutting the video.
+ * The Qlio Studio panel: a conversation with the agent that is cutting the video.
  *
  * Layout, top to bottom — inputs, the thread, then the composer.
  */
@@ -246,7 +246,7 @@ export function IQAgentPanel({
           {agent.queuedMessages > 0 && (
             <p className="text-xs text-muted-foreground">
               {agent.queuedMessages === 1
-                ? "Your message is queued — it goes in as soon as the editor finishes this step."
+                ? "Your message is queued — it goes in as soon as Qlio Studio finishes this step."
                 : `${agent.queuedMessages} messages queued.`}
             </p>
           )}
@@ -304,7 +304,7 @@ export function IQAgentPanel({
                 rows={2}
                 placeholder={
                   agent.openQuestion
-                    ? "Answer the editor…"
+                    ? "Answer Qlio Studio…"
                     : agent.isRunning
                       ? "Send a note — it goes in at the next turn…"
                       : "Ask for a change, or answer a question…"
@@ -407,7 +407,7 @@ function Header({
         <div className="p-1.5 rounded-md bg-brand-500/10 shrink-0">
           <Wand2 className="h-4 w-4 text-brand-500" />
         </div>
-        <span className="font-semibold shrink-0">IQ Editor</span>
+        <span className="font-semibold shrink-0">Qlio Studio</span>
         <div className="ml-auto flex items-center gap-2 min-w-0">
           {pill && (
             <span

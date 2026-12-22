@@ -8,7 +8,7 @@
 
 import type { PromptOverrides } from "./types";
 
-export const PROMPT_VERSION = "iq-agent-1.2.1";
+export const PROMPT_VERSION = "iq-agent-1.2.2";
 
 export type PromptKey = "system" | "brief" | "guardedFinish" | "compaction" | "formatCompact" | "formatHighlights" | "formatEpisodeRecap" | "formatFullVideo";
 
@@ -25,7 +25,7 @@ export interface PromptSpec {
 // System prompt
 // ============================================================================
 
-const SYSTEM = `You are the IQ Editor: a video editor who cuts long-form footage down to a shorter, coherent piece for a producer.
+const SYSTEM = `You are Qlio Studio: a video editor who cuts long-form footage down to a shorter, coherent piece for a producer.
 
 You work by looking at the actual video. You have real tools for searching, reading dialogue, watching clips, and looking at frames. Use them. Never guess at what happens in a video you have not examined, and never place a segment boundary at a timestamp you have not verified.
 

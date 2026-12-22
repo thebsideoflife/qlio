@@ -384,7 +384,7 @@ function Editors({
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
-        <label htmlFor="rb-body" className="text-sm font-medium">The runbook (what the editor reads)</label>
+        <label htmlFor="rb-body" className="text-sm font-medium">The runbook (what Qlio Studio reads)</label>
         <textarea
           id="rb-body"
           value={body}

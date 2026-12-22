@@ -62,7 +62,7 @@ export function JoinDialog({
       <DialogContent className="sm:max-w-[480px] max-h-[80vh] flex flex-col gap-4">
         <DialogHeader>
           <DialogTitle className="pr-8">Join “{title ? label(title) : ""}” under…</DialogTitle>
-          <DialogDescription>Its verticals will show up in that title’s group on the home page.</DialogDescription>
+          <DialogDescription>Its cuts will show up in that title’s group on the home page.</DialogDescription>
         </DialogHeader>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

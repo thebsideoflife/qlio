@@ -84,7 +84,7 @@ export default function Evals() {
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">Pipeline evals</h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            For every cut the IQ Editor delivered: how much the producer kept, and how a rubric review scores it. Compare a
+            For every cut Qlio Studio delivered: how much the producer kept, and how a rubric review scores it. Compare a
             pipeline change with the baseline on the same titles.
           </p>
         </div>
@@ -132,7 +132,7 @@ export default function Evals() {
       ) : report.status === "failed" ? (
         <p className="text-sm text-red-600 dark:text-red-400">The evaluation failed: {report.error}</p>
       ) : report.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No delivered cuts found. Cuts appear here once the IQ Editor finishes a run.</p>
+        <p className="text-sm text-muted-foreground">No delivered cuts found. Cuts appear here once Qlio Studio finishes a run.</p>
       ) : (
         <>
           <section className="space-y-3">

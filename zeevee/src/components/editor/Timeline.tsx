@@ -1684,11 +1684,11 @@ export function Timeline({
           <ToolbarIconButton
             variant={storyOpen ? "default" : "outline"}
             onClick={onStoryToggle}
-            tooltip="Story view"
+            tooltip="Narrative IQ"
             className="w-auto px-2.5 gap-1"
           >
             <BookOpen />
-            <span className="text-xs font-semibold">Story</span>
+            <span className="text-xs font-semibold">Narrative IQ</span>
           </ToolbarIconButton>
         )}
 

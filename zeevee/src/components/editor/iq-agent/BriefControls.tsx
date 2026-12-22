@@ -203,7 +203,7 @@ export function BriefControls({ disabled, savedInputs, ctx, onPlatformChange, on
         {estimate && <p className="text-sm">{estimate}</p>}
       </Question>
 
-      <Question label="Notes" hint="Optional. Anything the editor should know.">
+      <Question label="Notes" hint="Optional. Anything Qlio Studio should know.">
         <textarea
           value={userPrompt}
           onChange={(e) => setUserPrompt(e.target.value.slice(0, BRIEF_INSTRUCTIONS_MAX))}

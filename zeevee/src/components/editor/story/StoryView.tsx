@@ -256,10 +256,10 @@ export function StoryView({
           : data?.status === "failed"
             ? data.error ?? "The story couldn't be read."
             : data?.status === "none"
-              ? "No Story Map yet. Build one from the IQ panel."
+              ? "The story hasn't been read yet. Read it from Qlio Studio."
               : "Loading the story…"}
         <Button variant="ghost" onClick={onClose} className="ml-2">
-          Back to video
+          Back to Studio
         </Button>
       </div>,
     );
@@ -344,7 +344,7 @@ export function StoryView({
     <>
       <header className="flex items-start justify-between gap-6 border-b border-border px-6 py-4">
         <div className="min-w-0 space-y-1">
-          <h2 className="text-lg font-semibold">Story</h2>
+          <h2 className="text-lg font-semibold">Narrative IQ</h2>
           {map.logline && <p className="max-w-4xl text-sm leading-snug text-muted-foreground">{map.logline}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -354,7 +354,7 @@ export function StoryView({
           </Button>
           <Button variant="ghost" onClick={onClose}>
             <CloseIcon className="mr-1.5 h-4 w-4" />
-            Back to video
+            Back to Studio
           </Button>
         </div>
       </header>

@@ -114,7 +114,7 @@ export function StoryCard({ ctx, onOpenStory, disabled }: { ctx: StoryContext; o
           )}
           <Button className="w-full" onClick={onOpenStory}>
             <BookOpen className="mr-1.5 h-4 w-4" />
-            Open the story
+            Open Narrative IQ
           </Button>
         </>
       )}
