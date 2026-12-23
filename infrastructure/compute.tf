@@ -373,6 +373,8 @@ resource "aws_lambda_function" "update_asset" {
       TABLE_NAME              = aws_dynamodb_table.assets.name
       API_PASSWORD_SECRET_ARN = aws_secretsmanager_secret.api_password.arn
       TMDB_SECRET_ARN         = aws_secretsmanager_secret.tmdb_api_key.arn
+      BUCKET_NAME             = aws_s3_bucket.media.id
+      STORY_MAP_FUNCTION_NAME = "${var.project_name}-build-story-map"
     })
   }
 }

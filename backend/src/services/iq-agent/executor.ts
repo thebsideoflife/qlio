@@ -6,6 +6,11 @@
  * (12-factor #11).
  */
 
+import { hasSpanRequest, resolveSpan, snapToCut, type SpanRequest } from "../story-map/agent";
+import type { StoryMap } from "../story-map/types";
+import { planCut, type CutPlan } from "../cut-plan/plan";
+import { checkCut, type CutDecision, type DecisionKind } from "../cut-plan/check";
+import { stampLabel, type ResolvedRunbook } from "../runbooks/types";
 import type { TwelveLabs } from "twelvelabs-js";
 import {
   FRAME_EXAMINE_PAD_SEC,
@@ -27,6 +32,7 @@ import {
   renderLedger,
   renderSegmentTable,
   type CoverageInput,
+  type RunbookLedgerInput,
 } from "./ledger";
 import { getPrompt, renderTemplate } from "./prompts";
 import { applyEdits, renderEditOutcome, type EditOp } from "./tools/edit";
@@ -78,6 +84,16 @@ export interface ExecContext {
   searchSeen: number[];
   blindSpotRefusals: number;
   promptOverrides?: PromptOverrides;
+  /** The title's Story Map, when one has been built: units and the numbered script. */
+  storyMap?: StoryMap;
+  /** Camera cuts in the source (seconds), when detected. */
+  shotCuts?: number[];
+  /** Per-second loudness of the source (dB), for the planner's break scores. */
+  loudness?: number[] | null;
+  /** The runbook a microseries cut follows, resolved for this title. */
+  runbook?: ResolvedRunbook;
+  /** Runbook exceptions the agent recorded with a reason; carried across runs. */
+  decisions?: CutDecision[];
   onProgress: (note: string) => Promise<void>;
   /**
    * Epoch-ms ceiling for this iteration's work. Tools that call slow vendors
@@ -115,8 +131,32 @@ function coverageFor(ctx: ExecContext): CoverageInput | undefined {
   return { examined: ctx.examined, visualExamined: ctx.examinedVisual, hasTranscript };
 }
 
+/** The keep level a microseries uses: the producer's, else the Story Map's suggestion, else the runbook's for the kind of title. */
+export function keepLevelFor(ctx: Pick<ExecContext, "brief" | "storyMap" | "runbook" | "facts">): number {
+  const asked = ctx.brief?.keepLevel;
+  if (typeof asked === "number" && asked >= 1 && asked <= 5) return asked;
+  if (ctx.storyMap?.keepLevel?.level) return ctx.storyMap.keepLevel.level;
+  const byKind = ctx.runbook?.settings.suggestedLevel ?? {};
+  return byKind[ctx.facts.category ?? "other"] ?? byKind.other ?? 2;
+}
+
+/** The runbook's checks on the current cut, when this is a microseries with a Story Map. */
+export function runbookLedgerInput(ctx: ExecContext): RunbookLedgerInput | null {
+  if (ctx.brief?.format !== "microseries" || !ctx.runbook) return null;
+  const followed = stampLabel(ctx.runbook.stamp);
+  if (!ctx.storyMap) {
+    return { blocking: [], warnings: ["No Story Map for this title, so the runbook's checks can't run. Build the Story Map first for the full runbook cut."], summary: "Runbook checks: unavailable without a Story Map.", followed };
+  }
+  const res = checkCut(ctx.segments, ctx.storyMap, ctx.runbook.settings, {
+    level: keepLevelFor(ctx),
+    longestScene: ctx.brief.maxSegmentDuration ?? null,
+    decisions: ctx.decisions ?? [],
+  });
+  return { blocking: res.blocking, warnings: res.warnings, summary: res.summary, followed };
+}
+
 function ledgerFor(ctx: ExecContext): Ledger {
-  return computeLedger(ctx.segments, ctx.brief, ctx.facts.duration, coverageFor(ctx));
+  return computeLedger(ctx.segments, ctx.brief, ctx.facts.duration, coverageFor(ctx), runbookLedgerInput(ctx));
 }
 
 export function markExamined(ctx: ExecContext, start: number, end: number): void {
@@ -180,6 +220,10 @@ async function route(
       return execAsk(input, ctx);
     case "set_project_title":
       return execSetProjectTitle(input, ctx);
+    case "plan_cut":
+      return execPlanCut(ctx);
+    case "record_decision":
+      return execRecordDecision(input, ctx);
     case "finish_turn":
       return execFinish(input, ctx);
     default:
@@ -403,11 +447,79 @@ function execEdit(
     };
   }
 
+  // A microseries is held to the runbook's windows by its checks, not by rejecting edits
+  const microseries = ctx.brief?.format === "microseries";
   const bounds = {
-    min: ctx.brief?.minSegmentDuration ?? null,
-    max: ctx.brief?.maxSegmentDuration ?? null,
+    min: microseries ? null : ctx.brief?.minSegmentDuration ?? null,
+    max: microseries ? null : ctx.brief?.maxSegmentDuration ?? null,
   };
-  const outcome = applyEdits(ctx.segments, rawOps, ctx.facts.duration, bounds);
+
+  // Units and sentence ranges become exact times here, at sentence edges.
+  const spanErrors: string[] = [];
+  const cleanEdges: number[] = [];
+  const ops: EditOp[] = [];
+  for (const op of rawOps) {
+    const req = op as EditOp & SpanRequest;
+    if (!hasSpanRequest(req)) {
+      // A typed edge near a camera cut lands on the cut, and needs no look
+      const cuts = ctx.shotCuts ?? [];
+      const snapped = { ...op };
+      if (typeof op.start === "number") {
+        const c = snapToCut(cuts, op.start);
+        if (c !== null) {
+          snapped.start = c;
+          cleanEdges.push(c);
+        }
+      }
+      if (typeof op.end === "number") {
+        const c = snapToCut(cuts, op.end);
+        if (c !== null) {
+          snapped.end = c;
+          cleanEdges.push(c);
+        }
+      }
+      ops.push(snapped);
+      continue;
+    }
+    if (!ctx.storyMap) {
+      spanErrors.push(`${op.op} ${op.segmentId ?? ""}: this title has no Story Map yet, so units and sentence ids can't be used. Give start and end in seconds.`);
+      continue;
+    }
+    const span = resolveSpan(ctx.storyMap, req, ctx.shotCuts);
+    if ("error" in span) {
+      spanErrors.push(`${op.op} ${op.segmentId ?? ""}: ${span.error}`);
+      continue;
+    }
+    // A lone from_sentence or to_sentence moves one edge of an existing segment and keeps the other
+    if (op.op === "add" && !(span.sets.start && span.sets.end)) {
+      spanErrors.push(`add: give both from_sentence and to_sentence (or units); one alone only moves an edge of an existing segment.`);
+      continue;
+    }
+    if (span.sets.start && span.cleanStart) cleanEdges.push(span.start);
+    if (span.sets.end && span.cleanEnd) cleanEdges.push(span.end);
+    ops.push({
+      ...op,
+      ...(span.sets.start ? { start: span.start } : {}),
+      ...(span.sets.end ? { end: span.end } : {}),
+    });
+  }
+  if (ops.length === 0) {
+    return {
+      result: toolError(
+        "bad_story_ids",
+        `No operation could be placed:\n${spanErrors.map((e) => `- ${e}`).join("\n")}`,
+        "Use unit ids (U1…) and sentence ids (S1…) exactly as the Story Map lists them, or give start and end in seconds.",
+      ),
+    };
+  }
+  // A cut at a finished sentence with silence after it is a clean edge: it
+  // counts as checked, so frame calls go to the edges that need a look.
+  for (const t of cleanEdges) {
+    ctx.examinedVisual = recordExamined(ctx.examinedVisual, t - 0.05, t + 0.05, ctx.facts.duration);
+  }
+
+  const outcome = applyEdits(ctx.segments, ops, ctx.facts.duration, bounds);
+  for (const e of spanErrors) outcome.rejected.push({ op: "edit", reason: e });
   ctx.segments = outcome.segments;
 
   const ledger = ledgerFor(ctx);
@@ -492,6 +604,115 @@ function groundingWarnings(ops: EditOp[], ctx: ExecContext): string[] {
     }
   }
   return warnings;
+}
+
+/** Builds the whole microseries cut the runbook's way and replaces the current cut with it. */
+function execPlanCut(ctx: ExecContext): ExecOutcome {
+  if (ctx.brief?.format !== "microseries" || !ctx.runbook) {
+    return { result: toolError("not_microseries", "plan_cut only runs for a microseries cut.", "Build this cut with edit_segments.") };
+  }
+  if (!ctx.storyMap) {
+    return { result: toolError("no_story_map", "This title has no Story Map yet, so the planner has nothing to plan from.", "Build the cut with edit_segments from the transcript, following the runbook, and tell the producer the Story Map would make it better.") };
+  }
+  const level = keepLevelFor(ctx);
+  const plan = planCut({
+    map: ctx.storyMap,
+    cuts: ctx.shotCuts ?? [],
+    loudness: ctx.loudness ?? null,
+    settings: ctx.runbook.settings,
+    level,
+    longestScene: ctx.brief.maxSegmentDuration ?? null,
+  });
+  if (plan.scenes.length === 0) {
+    return { result: toolError("empty_plan", `The planner produced no scenes. ${plan.notes.join(" ")}`, "Build the cut with edit_segments instead.") };
+  }
+  const segments: AgentSegment[] = plan.scenes.map((s, i) => ({
+    id: `s${i + 1}`,
+    startTime: s.start,
+    endTime: s.end,
+    title: s.title,
+    description: "",
+    characters: [],
+    sceneTags: [],
+    keyDialogue: s.opening ? ctx.storyMap!.sentences.find((x) => x.id === s.opening)?.text ?? "" : "",
+    confidence: 0.9,
+  }));
+  ctx.segments = segments;
+  // Every planned edge sits on a camera cut or a sentence pause: checked by construction
+  for (const s of segments) {
+    for (const t of [s.startTime, s.endTime]) ctx.examinedVisual = recordExamined(ctx.examinedVisual, t - 0.05, t + 0.05, ctx.facts.duration);
+  }
+  const ledger = ledgerFor(ctx);
+  return {
+    result: {
+      ok: true,
+      text: `${renderPlan(plan, ctx.storyMap)}\n\nBUDGET\n${renderLedger(ledger)}`,
+      summary: `Planned ${segments.length} scenes · ${Math.round(plan.retained * 100)}% kept · ${plan.hookCoverage.onHook}/${plan.hookCoverage.breaks} breaks before an answer`,
+      digest: { scenes: segments.length, retained: plan.retained, level, hooks: plan.hookCoverage.onHook },
+      warnings: plan.notes.length ? plan.notes : undefined,
+    },
+    segmentsChanged: true,
+    changedIds: segments.map((s) => s.id),
+    ledger,
+  };
+}
+
+function renderPlan(plan: CutPlan, map: StoryMap): string {
+  const text = (id: string | null) => (id ? map.sentences.find((s) => s.id === id)?.text ?? "" : "");
+  const lines = [
+    `THE PLANNED CUT (${plan.levelName}: keep ${Math.round(plan.range[0] * 100)}–${Math.round(plan.range[1] * 100)}%; kept ${Math.round(plan.retained * 100)}%, ${fmt(plan.keptSeconds)} of ${fmt(plan.sourceDuration)})`,
+    "Times are shown as clock time = seconds. Tools take seconds (or sentence and unit ids, which are better).",
+    `Breaks right before an answer: ${plan.hookCoverage.onHook}/${plan.hookCoverage.breaks}; on unresolved tension: ${plan.hookCoverage.unresolved}/${plan.hookCoverage.breaks}. Story points kept: ${plan.storyPoints.kept}/${plan.storyPoints.total}. Scene 1's first hook: ${plan.firstHookSec === null ? "none found" : `${plan.firstHookSec.toFixed(0)} s in`}.`,
+    "",
+  ];
+  plan.scenes.forEach((s, i) => {
+    lines.push(
+      `${String(i + 1).padStart(2, "0")}. ${s.title}  [${fmtTimecode(s.start)}–${fmtTimecode(s.end)} = ${s.start.toFixed(1)}–${s.end.toFixed(1)} s, ${fmt(s.end - s.start)}] ${s.units.join(",")}`,
+      `    opens ${s.opening ?? "—"}: "${text(s.opening).slice(0, 90)}"${s.leadInReason ? ` (lead-in: ${s.leadInReason})` : ""}`,
+      `    ends ${s.closing ?? "—"}: "${text(s.closing).slice(0, 90)}" → ${s.endsOn}${s.endsWhy ? `: ${s.endsWhy}` : ""}`,
+      ...(s.flags.length ? [`    flags: ${s.flags.join("; ")}`] : []),
+    );
+  });
+  if (plan.dropped.length) {
+    lines.push("", "Dropped units (by what they contribute):");
+    for (const d of plan.dropped) lines.push(`  - ${d.unit} "${d.title}" (${fmt(d.seconds)}): ${d.why}`);
+  }
+  const notable = plan.trims.filter((x) => !x.why.startsWith("dead air") && !x.why.startsWith("pause"));
+  if (plan.trims.length) {
+    lines.push("", `Other trims: ${plan.trims.length} (dead air between scenes, weak openings skipped).`);
+    for (const t of notable.slice(0, 12)) lines.push(`  - ${fmtTimecode(t.start)}–${fmtTimecode(t.end)}: ${t.why}`);
+  }
+  if (plan.notes.length) lines.push("", ...plan.notes.map((n) => `Note: ${n}`));
+  return lines.join("\n");
+}
+
+const DECISION_KINDS: DecisionKind[] = ["drop_story_point", "keep_level", "lead_in", "opening_exception", "title"];
+
+function execRecordDecision(input: Record<string, unknown>, ctx: ExecContext): ExecOutcome {
+  const kind = String(input.kind ?? "") as DecisionKind;
+  const reason = String(input.reason ?? "").trim();
+  if (!DECISION_KINDS.includes(kind)) {
+    return { result: toolError("bad_decision", `kind must be one of ${DECISION_KINDS.join(", ")}.`, "Pick the kind that matches the check you're answering.") };
+  }
+  if (reason.length < 8) {
+    return { result: toolError("no_reason", "A decision needs a real reason.", "Say why, in a sentence the producer will read.") };
+  }
+  const rawRef = typeof input.ref === "string" ? input.ref.trim() : "";
+  const ref = !rawRef ? null : kind === "drop_story_point" ? rawRef.toUpperCase() : rawRef;
+  if (kind !== "keep_level" && !ref) {
+    return { result: toolError("no_ref", "This decision needs ref: the story point's sentence id, or the segment id it's about.", "Pass ref.") };
+  }
+  ctx.decisions = [...(ctx.decisions ?? []).filter((d) => !(d.kind === kind && d.ref === ref)), { kind, ref, reason: reason.slice(0, 400), at: new Date().toISOString() }];
+  const ledger = ledgerFor(ctx);
+  return {
+    result: {
+      ok: true,
+      text: `Recorded: ${kind}${ref ? ` ${ref}` : ""}: ${reason}\n\nBUDGET\n${renderLedger(ledger)}`,
+      summary: `Recorded a runbook exception (${kind.replace(/_/g, " ")})`,
+      digest: { kind, ref },
+    },
+    ledger,
+  };
 }
 
 function execCheckBudget(ctx: ExecContext): ExecOutcome {

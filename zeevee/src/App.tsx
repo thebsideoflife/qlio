@@ -7,6 +7,8 @@ import Dashboard from "./pages/Dashboard";
 import Editor from "./pages/Editor";
 import Export from "./pages/Export";
 import SignIn from "./pages/SignIn";
+import Evals from "./pages/Evals";
+import Runbooks from "./pages/Runbooks";
 import { RequireAuth } from "./components/RequireAuth";
 
 function App() {
@@ -22,6 +24,26 @@ function App() {
               <RequireAuth>
                 <MainLayout>
                   <Dashboard />
+                </MainLayout>
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/evals"
+            element={
+              <RequireAuth>
+                <MainLayout>
+                  <Evals />
+                </MainLayout>
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/runbooks"
+            element={
+              <RequireAuth>
+                <MainLayout>
+                  <Runbooks />
                 </MainLayout>
               </RequireAuth>
             }

@@ -59,6 +59,7 @@ import {
   Play,
   Pause,
   Layers,
+  BookOpen,
   Focus,
   ScanLine,
   Loader2,
@@ -75,6 +76,9 @@ interface TimelineProps {
   previewMode: boolean;
   onPreviewModeChange: (preview: boolean) => void;
   fps: number | null;
+  /** The Story view is open over the stage. */
+  storyOpen?: boolean;
+  onStoryToggle?: () => void;
 }
 
 type DragMode = "playhead" | "left" | "right" | "move" | "keyframe" | null;
@@ -137,6 +141,8 @@ export function Timeline({
   previewMode,
   onPreviewModeChange,
   fps,
+  storyOpen,
+  onStoryToggle,
 }: TimelineProps) {
   const { projectId } = useParams<{ projectId: string }>();
   const dispatch = useDispatch();
@@ -1674,6 +1680,18 @@ export function Timeline({
           </span>
         </div>
 
+        {onStoryToggle && (
+          <ToolbarIconButton
+            variant={storyOpen ? "default" : "outline"}
+            onClick={onStoryToggle}
+            tooltip="Narrative IQ"
+            className="w-auto px-2.5 gap-1"
+          >
+            <BookOpen />
+            <span className="text-xs font-semibold">Narrative IQ</span>
+          </ToolbarIconButton>
+        )}
+
         <ToolbarIconButton
           variant={showAllKeyframes ? "default" : "outline"}
           onClick={() => dispatch(toggleShowKeyframes())}
@@ -1768,7 +1786,7 @@ export function Timeline({
             const segsToShow = segments.filter((s) => s.framing);
 
             return (
-              <div className="timeline-lane relative shrink-0 rounded bg-amber-950/25 dark:bg-amber-950/20 border border-border/50 overflow-visible">
+              <div className="timeline-lane relative shrink-0 rounded bg-[#9C9BD4]/10 border border-border/50 overflow-visible">
                 {segsToShow.map((seg) => {
                   const kfs = getEffectiveKeyframes(seg.framing!);
                   const segDuration = seg.endTime - seg.startTime;
@@ -1814,11 +1832,12 @@ export function Timeline({
                               key={kf.id}
                               className={cn(
                                 "absolute top-0 bottom-0 rounded transition-colors cursor-pointer",
+                                // Lavender, from the Story view's palette: framing reads apart from the gold clips
                                 isKfSelected
-                                  ? "bg-amber-500/90 ring-1 ring-amber-400/60"
+                                  ? "bg-[#9C9BD4] ring-1 ring-[#C4C3EC]"
                                   : isSelected
-                                    ? "bg-amber-600/40 hover:bg-amber-500/55"
-                                    : "bg-amber-600/20 hover:bg-amber-600/35",
+                                    ? "bg-[#9C9BD4]/55 hover:bg-[#9C9BD4]/70"
+                                    : "bg-[#9C9BD4]/30 hover:bg-[#9C9BD4]/45",
                               )}
                               style={{
                                 left: `${blockLeft}px`,

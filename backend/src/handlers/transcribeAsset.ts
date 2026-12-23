@@ -455,6 +455,27 @@ async function setTranscriptionReady(
       },
     }),
   );
+  await startStoryMap(assetId);
+}
+
+/**
+ * A new transcript means a new Story Map (the read every cut starts from).
+ * Best effort: a failure here never fails the transcription.
+ */
+async function startStoryMap(assetId: string): Promise<void> {
+  const fn = process.env.STORY_MAP_FUNCTION_NAME;
+  if (!fn) return;
+  try {
+    await lambdaClient.send(
+      new InvokeCommand({
+        FunctionName: fn,
+        InvocationType: "Event",
+        Payload: Buffer.from(JSON.stringify({ assetId, force: true })),
+      }),
+    );
+  } catch (err) {
+    console.warn(`[transcribe] could not start the story map for ${assetId}:`, err);
+  }
 }
 
 /** Words of the transcript being replaced, read before cleanup deletes it. */

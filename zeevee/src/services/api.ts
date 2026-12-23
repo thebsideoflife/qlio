@@ -892,3 +892,287 @@ export const startSegmentFraming = async (
   );
   return response.data;
 };
+
+/* ---- Story Map: the whole script read once and split into story units ---- */
+
+export type StoryUnitRole =
+  | "cold_open" | "setup" | "inciting" | "rising" | "turn" | "climax"
+  | "resolution" | "button" | "aside" | "recap" | "tease" | "credits";
+
+export interface StorySentence {
+  id: string;
+  index: number;
+  start: number;
+  end: number;
+  text: string;
+  gapBefore: number;
+  gapAfter: number;
+  complete: boolean;
+}
+
+export interface StorySpan {
+  title: string;
+  summary: string | null;
+  firstUnit: string;
+  lastUnit: string;
+  start: number;
+  end: number;
+}
+
+export interface StoryUnit {
+  id: string;
+  first: string;
+  last: string;
+  title: string;
+  summary: string;
+  who: string[];
+  where: string | null;
+  storyline: string | null;
+  role: StoryUnitRole;
+  standalone: number;
+  strength: number;
+  hook: string | null;
+  payoff: string | null;
+  spoiler: boolean;
+  needsVisual: boolean;
+  feel?: "warm" | "funny" | "tense" | "provocative" | "dark" | "low_key";
+  notes: string | null;
+  start: number;
+  end: number;
+  outerStart: number;
+  outerEnd: number;
+  edgeIn: "clean" | "ok" | "tight";
+  edgeOut: "clean" | "ok" | "tight";
+  /** Story Map v4: what it does for the story, and the cut fields the runbook uses. */
+  contribution?: "core" | "supporting" | "connective" | "detour" | "plumbing" | null;
+  endsOn?: "unresolved" | "resolved" | null;
+  endsWith?: string | null;
+  cutBefore?: Array<{ sentence: string; why: string }>;
+  quotes?: Array<{ sentence: string; text: string }>;
+  opener?: "strong" | "weak" | null;
+}
+
+export interface StoryMap {
+  version: number;
+  assetId: string;
+  createdAt: string;
+  editedAt?: string;
+  model: string;
+  duration: number;
+  logline: string;
+  kind: string;
+  tone: string;
+  characters: Array<{ name: string; description: string }>;
+  storylines: Array<{ id: string; summary: string }>;
+  ending: { summary: string; sentence: string | null } | null;
+  acts?: StorySpan[];
+  chapters?: StorySpan[];
+  moments: Array<{ sentence: string; kind: string; why: string; time: number; storyPoint?: boolean }>;
+  /** How much a microseries should keep (1 Everything … 5 Re-author), suggested from the story. */
+  keepLevel?: { level: number; why: string } | null;
+  units: StoryUnit[];
+  sentences: StorySentence[];
+  dialogueCoverage: number;
+  repairs: string[];
+}
+
+export interface StoryMapResponse {
+  status: "none" | "building" | "ready" | "failed";
+  error?: string;
+  updatedAt: string | null;
+  map: StoryMap | null;
+  shots?: { status: string; count: number | null; cuts: number[]; loudness?: number[] };
+  /** Who plays each character and how famous they are (runbook fame index, 0–100). */
+  cast?: { members: CastMember[] } | null;
+}
+
+export interface CastMember {
+  character: string;
+  performer: string | null;
+  billing: number | null;
+  views: number | null;
+  fame: number | null;
+}
+
+export const getStoryMap = async (assetId: string): Promise<StoryMapResponse> => {
+  const response = await axios.get(`${API_URL}/assets/${assetId}/story-map`, { headers: getAuthHeaders() });
+  return response.data;
+};
+
+/** Read the script again from scratch (runs in the background). */
+export const rebuildStoryMap = async (assetId: string) => {
+  await axios.post(`${API_URL}/assets/${assetId}/story-map`, {}, { headers: getAuthHeaders() });
+};
+
+export type StoryMapEdit =
+  | { action: "merge"; unit: string }
+  | { action: "split"; unit: string; at: string }
+  | { action: "edit"; unit: string; title?: string; summary?: string };
+
+/** Correct the map: merge a unit with the next, split one, rename one. */
+export const editStoryMap = async (assetId: string, edit: StoryMapEdit): Promise<StoryMap> => {
+  const response = await axios.post(`${API_URL}/assets/${assetId}/story-map`, edit, { headers: getAuthHeaders() });
+  return response.data.map as StoryMap;
+};
+
+/* ---- Evals: how the pipeline scores on what producers keep ---------------- */
+
+export interface EvalGroup {
+  key: string;
+  n: number;
+  keptRate: number | null;
+  timeAgreement: number | null;
+  medianEdgeMove: number | null;
+  rubricOverall: number | null;
+  rubric: Partial<Record<"openings" | "endings" | "story" | "selection" | "brief_fit", number>>;
+}
+
+export interface EvalItem {
+  projectId: string;
+  assetId: string;
+  title: string;
+  source: "snapshot" | "events";
+  promptVersion: string;
+  usedStoryMap: boolean;
+  finishedAt: string;
+  segments: number;
+  comparison: {
+    delivered: number;
+    current: number;
+    kept: number;
+    dropped: number;
+    added: number;
+    keptRate: number;
+    timeAgreement: number;
+    medianEdgeMove: number;
+    maxEdgeMove: number;
+    untouched: boolean;
+  } | null;
+  rubric?: {
+    overall: number;
+    scores: Record<string, { score: number; reason: string }>;
+    segmentIssues: Array<{ segment: number; issue: string }>;
+    topFix: string;
+  };
+  error?: string;
+}
+
+export interface EvalReport {
+  reportId: string;
+  createdAt: string;
+  finishedAt?: string;
+  status: "running" | "done" | "failed";
+  error?: string;
+  items: EvalItem[];
+  groups: EvalGroup[];
+}
+
+export const listEvalReports = async (): Promise<Array<Pick<EvalReport, "reportId" | "createdAt" | "status" | "groups"> & { items: number }>> => {
+  const response = await axios.get(`${API_URL}/evals`, { headers: getAuthHeaders() });
+  return response.data.reports;
+};
+
+export const getEvalReport = async (reportId: string): Promise<EvalReport> => {
+  const response = await axios.get(`${API_URL}/evals/${reportId}`, { headers: getAuthHeaders() });
+  return response.data;
+};
+
+export const startEval = async (opts: { rubric: boolean }): Promise<string> => {
+  const response = await axios.post(`${API_URL}/evals`, opts, { headers: getAuthHeaders() });
+  return response.data.reportId;
+};
+
+// ============================================================================
+// Runbooks: the method each job follows, stored as versioned data
+// ============================================================================
+
+export type RunbookScope = { kind: "global" } | { kind: "category"; value: string } | { kind: "asset"; value: string };
+
+export interface KeepLevel {
+  level: number;
+  name: string;
+  blurb: string;
+  min: number;
+  max: number;
+}
+
+export interface CutSettings {
+  scene: { min: number; max: number; aim: number };
+  openingScenes: Array<{ min: number; max: number; aim: number; hookWeight: number }>;
+  firstHookWithinSec: number;
+  leadInMaxSec: number;
+  keepLevels: KeepLevel[];
+  suggestedLevel: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface RunbookEntry {
+  id: string;
+  name: string;
+  job: "cut";
+  scope: RunbookScope;
+  liveVersion: number | null;
+  versions: Array<{ version: number; createdAt: string; note: string }>;
+  updatedAt: string;
+}
+
+export interface RunbookVersion {
+  id: string;
+  version: number;
+  createdAt: string;
+  note: string;
+  body: string;
+  settings: Partial<CutSettings>;
+}
+
+export interface ResolvedRunbook {
+  job: "cut";
+  settings: CutSettings;
+  body: string;
+  stamp: Array<{ id: string; name: string; version: number; scope: RunbookScope }>;
+}
+
+export const listRunbooks = async (): Promise<{ runbooks: RunbookEntry[]; defaults: { cut: CutSettings }; categories: string[] }> => {
+  const response = await axios.get(`${API_URL}/runbooks`, { headers: getAuthHeaders() });
+  return response.data;
+};
+
+export const getRunbook = async (id: string, version?: number): Promise<{ runbook: RunbookEntry; version: RunbookVersion }> => {
+  const response = await axios.get(`${API_URL}/runbooks/${id}`, { headers: getAuthHeaders(), params: version ? { version } : undefined });
+  return response.data;
+};
+
+export const createRunbook = async (input: { name: string; scope: RunbookScope; body: string; settings: Partial<CutSettings>; note?: string }): Promise<RunbookEntry> => {
+  const response = await axios.post(`${API_URL}/runbooks`, { job: "cut", ...input }, { headers: getAuthHeaders() });
+  return response.data.runbook;
+};
+
+export const saveRunbookVersion = async (
+  id: string,
+  input: { body: string; settings: Partial<CutSettings>; note?: string; name?: string; publish?: boolean },
+): Promise<RunbookEntry> => {
+  const response = await axios.post(`${API_URL}/runbooks/${id}`, { action: "version", ...input }, { headers: getAuthHeaders() });
+  return response.data.runbook;
+};
+
+/** Make a version live (also how a rollback is done); null switches a scoped runbook off. */
+export const publishRunbookVersion = async (id: string, version: number | null): Promise<RunbookEntry> => {
+  const response = await axios.post(`${API_URL}/runbooks/${id}`, { action: "publish", version }, { headers: getAuthHeaders() });
+  return response.data.runbook;
+};
+
+/** The runbook a cut of this title would follow. */
+export const resolveRunbook = async (target: { category?: string | null; assetId?: string | null }): Promise<ResolvedRunbook> => {
+  const response = await axios.get(`${API_URL}/runbooks/resolve`, {
+    headers: getAuthHeaders(),
+    params: { ...(target.category ? { category: target.category } : {}), ...(target.assetId ? { assetId: target.assetId } : {}) },
+  });
+  return response.data;
+};
+
+/** Why a runbook request failed, in the server's words when it gave them. */
+export function runbookError(err: unknown): string {
+  const data = (err as { response?: { data?: { error?: string; details?: string[] } } })?.response?.data;
+  if (data?.error) return data.details?.length ? `${data.error}: ${data.details.join("; ")}` : data.error;
+  return err instanceof Error ? err.message : "Something went wrong.";
+}

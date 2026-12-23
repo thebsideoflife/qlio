@@ -2330,14 +2330,9 @@ function SceneThumbnail({
     setSwapping(true);
     setSwapError(null);
     try {
-      const { segment } = await chooseThumbnail(projectId, segmentId, runnerUp.index);
-      // Same S3 key: bust the browser cache so the new frame shows.
-      const fresh = {
-        ...segment,
-        thumbnailUrl: segment.thumbnailUrl
-          ? `${segment.thumbnailUrl}${segment.thumbnailUrl.includes("?") ? "&" : "?"}v=${Date.now()}`
-          : segment.thumbnailUrl,
-      };
+      // Each pick is a new file, so its signed URL is new too. Never add a query
+      // parameter to a signed CDN URL: it breaks the signature and the image 403s.
+      const { segment: fresh } = await chooseThumbnail(projectId, segmentId, runnerUp.index);
       dispatch(
         setSegmentMetadata(
           (allMetadata ?? []).map((m) => (m.segmentId === segmentId ? { ...m, ...fresh } : m)),

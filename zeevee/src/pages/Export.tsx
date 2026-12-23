@@ -40,7 +40,7 @@ export default function Export() {
       <div className="flex flex-col items-center justify-center h-[calc(100vh-4rem)] gap-4">
         <p className="text-muted-foreground">No segments to export yet.</p>
         <Button onClick={() => navigate(`/editor/${projectId}`)}>
-          Back to editor
+          Back to Studio
         </Button>
       </div>
     );

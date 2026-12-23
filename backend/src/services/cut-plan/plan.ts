@@ -1,0 +1,618 @@
+/**
+ * The cut planner: the runbook's microseries cut, done in code.
+ *
+ *  1. Keep level: drop whole story units by what they contribute (plumbing,
+ *     then connective, detours, supporting…), never one holding a story point,
+ *     until the kept share reaches the level's aim.
+ *  2. Scene 1 opens on the earliest strong moment.
+ *  3. Breaks: every pause between two sentences is a candidate, scored by the
+ *     runbook (a break right before an answer is the hook). Dynamic
+ *     programming picks the set of breaks that scores best with every scene
+ *     inside its window; Scenes 1–3 have their own shorter windows and their
+ *     closing hooks count more. The per-scene cost is swept and the best
+ *     sweep kept.
+ *  4. Openings: a weak first line is skipped to the unit's hook when nothing
+ *     needed is skipped.
+ *  5. Titles: a verbatim line from the scene, never reused.
+ * Every number comes from the runbook's settings.
+ */
+import type { CutSettings } from "../runbooks/types";
+import { isVerbatim, quoteWords, titleCase } from "../story-map/quotes";
+import type { Sentence } from "../story-map/sentences";
+import type { StoryMap, StoryUnit, UnitContribution } from "../story-map/types";
+
+export type BreakKind = "hook" | "unresolved" | "resolved" | "plain" | "end";
+
+export interface PlannedScene {
+  start: number;
+  end: number;
+  title: string;
+  quoted: boolean;
+  /** First and last sentence inside the scene. */
+  opening: string | null;
+  closing: string | null;
+  endsOn: BreakKind;
+  endsWhy: string | null;
+  leadIn: number;
+  leadInReason: string | null;
+  flags: string[];
+  units: string[];
+}
+
+export interface CutPlan {
+  level: number;
+  levelName: string;
+  range: [number, number];
+  sourceDuration: number;
+  keptSeconds: number;
+  retained: number;
+  scenes: PlannedScene[];
+  dropped: Array<{ unit: string; title: string; seconds: number; why: string }>;
+  trims: Array<{ start: number; end: number; why: string }>;
+  storyPoints: { kept: number; total: number; analyticsApplied: boolean };
+  hookCoverage: { breaks: number; onHook: number; unresolved: number };
+  firstHookSec: number | null;
+  sweep: Array<{ perSceneCost: number; scenes: number; hookShare: number; misses: number }>;
+  perSceneCost: number;
+  notes: string[];
+}
+
+export interface PlanInput {
+  map: StoryMap;
+  cuts: number[];
+  loudness?: number[] | null;
+  settings: CutSettings;
+  level: number;
+  /** The producer's "longest scene" (seconds); the runbook adds its ±10 s. */
+  longestScene?: number | null;
+}
+
+interface Window {
+  min: number;
+  max: number;
+  aim: number;
+  weight: number;
+}
+
+/** Scene windows after the producer's longest-scene setting. */
+export function sceneWindows(settings: CutSettings, longestScene?: number | null): { opening: Window[]; standard: Window } {
+  const capMax = longestScene && longestScene > 0 ? longestScene + 10 : Infinity;
+  const fit = (w: { min: number; max: number; aim: number }, weight: number): Window => {
+    const max = Math.min(w.max, capMax);
+    const min = Math.min(w.min, max * 0.6);
+    const aim = Math.min(Math.max(w.aim, min), max === w.max ? w.aim : (min + max) / 2);
+    return { min, max, aim, weight };
+  };
+  return {
+    opening: settings.openingScenes.map((w) => fit(w, w.hookWeight)),
+    standard: fit(settings.scene, 1),
+  };
+}
+
+const CLASS_ORDER: UnitContribution[] = ["plumbing", "connective", "detour", "supporting", "core"];
+
+function contributionOf(u: StoryUnit): UnitContribution {
+  if (u.contribution) return u.contribution;
+  if (u.role === "credits" || u.role === "recap" || u.role === "tease") return "plumbing";
+  if (u.role === "aside") return "detour";
+  return u.strength >= 4 ? "core" : "supporting";
+}
+
+/** Which classes a level may drop. Plumbing always goes. */
+function droppable(level: number): UnitContribution[] {
+  if (level <= 1) return ["plumbing"];
+  if (level === 2) return ["plumbing", "connective", "detour"];
+  return ["plumbing", "connective", "detour", "supporting"];
+}
+
+function lowerBound(arr: number[], x: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+export function planCut(input: PlanInput): CutPlan {
+  const { map, settings } = input;
+  const S = map.sentences;
+  const duration = map.duration;
+  const cuts = [...input.cuts].sort((a, b) => a - b);
+  const notes: string[] = [];
+  const levels = settings.keepLevels;
+  const lvl = levels.find((l) => l.level === input.level) ?? levels[Math.min(1, levels.length - 1)];
+  const aimShare = (lvl.min + lvl.max) / 2;
+
+  const sIndex = new Map(S.map((s) => [s.id, s.index]));
+  const unitOf: number[] = new Array(S.length).fill(0);
+  map.units.forEach((u, ui) => {
+    for (let i = sIndex.get(u.first)!; i <= sIndex.get(u.last)!; i++) unitOf[i] = ui;
+  });
+  const cutBefore = new Map<number, string>();
+  for (const u of map.units) for (const c of u.cutBefore ?? []) {
+    const i = sIndex.get(c.sentence);
+    if (i !== undefined) cutBefore.set(i, c.why);
+  }
+  const storyPointIdx = new Set<number>();
+  for (const m of map.moments) if (m.storyPoint) {
+    const i = sIndex.get(m.sentence);
+    if (i !== undefined) storyPointIdx.add(i);
+  }
+  const analyticsApplied = map.units.some((u) => u.contribution) && storyPointIdx.size > 0;
+  if (!analyticsApplied) notes.push("This Story Map predates the cut fields (story points, cliffhangers, quotes); rebuild it for the full runbook.");
+  const hookIdx = new Set<number>([...cutBefore.keys(), ...storyPointIdx]);
+  for (const u of map.units) {
+    if (u.hook) hookIdx.add(sIndex.get(u.hook)!);
+    if (u.opener === "strong") hookIdx.add(sIndex.get(u.first)!);
+  }
+  for (const m of map.moments) if (m.kind === "hook" || m.kind === "reveal" || m.kind === "cliffhanger") {
+    const i = sIndex.get(m.sentence);
+    if (i !== undefined) hookIdx.add(i);
+  }
+
+  // ---- 1. Keep level: which units stay ------------------------------------
+  const keep = map.units.map(() => true);
+  const unitHasStoryPoint = map.units.map((u) => {
+    for (let i = sIndex.get(u.first)!; i <= sIndex.get(u.last)!; i++) if (storyPointIdx.has(i)) return true;
+    return false;
+  });
+  const unitSec = (u: StoryUnit) => Math.max(0, u.outerEnd - u.outerStart);
+  let kept = map.units.reduce((s, u) => s + unitSec(u), 0);
+  const dropped: CutPlan["dropped"] = [];
+  const allowed = droppable(lvl.level);
+  const candidates = map.units
+    .map((u, i) => ({ u, i, c: contributionOf(u) }))
+    .filter((x) => allowed.includes(x.c) && !unitHasStoryPoint[x.i])
+    .sort((a, b) => CLASS_ORDER.indexOf(a.c) - CLASS_ORDER.indexOf(b.c) || a.u.strength - b.u.strength || a.u.standalone - b.u.standalone);
+  // A drop must not strand a kept stretch too short to be a scene (scenes never join across a drop)
+  const strands = (i: number) => {
+    const span = (from: number, to: number) => {
+      let sec = 0;
+      for (let k = from; k <= to; k++) sec += unitSec(map.units[k]);
+      return sec;
+    };
+    let lo = i;
+    while (lo > 0 && keep[lo - 1]) lo--;
+    let hi = i;
+    while (hi < map.units.length - 1 && keep[hi + 1]) hi++;
+    const left = i > lo ? span(lo, i - 1) : null;
+    const right = i < hi ? span(i + 1, hi) : null;
+    const isOpening = !keep.slice(0, lo).some(Boolean);
+    const minLeft = isOpening ? settings.openingScenes[0]?.min ?? settings.scene.min : settings.scene.min;
+    return (left !== null && left < minLeft) || (right !== null && right < settings.scene.min);
+  };
+  for (const { u, i, c } of candidates) {
+    if (c !== "plumbing" && kept / duration <= aimShare) break;
+    if (c !== "plumbing" && strands(i)) continue;
+    // Level 5 keeps the main storyline only; below it, supporting material goes before core
+    keep[i] = false;
+    kept -= unitSec(u);
+    dropped.push({ unit: u.id, title: u.title, seconds: Math.round(unitSec(u)), why: `${c}${u.endsWith ? `: ${u.endsWith}` : ""}` });
+  }
+  if (lvl.level >= 5 && kept / duration > aimShare) {
+    for (const [i, u] of map.units.entries()) {
+      if (!keep[i] || unitHasStoryPoint[i] || (u.storyline ?? "A") === "A") continue;
+      if (kept / duration <= aimShare) break;
+      keep[i] = false;
+      kept -= unitSec(u);
+      dropped.push({ unit: u.id, title: u.title, seconds: Math.round(unitSec(u)), why: `outside the main storyline` });
+    }
+  }
+  if (kept / duration > lvl.max + 0.02 && lvl.level > 1) {
+    notes.push(`Dropping everything the level allows still keeps ${Math.round((kept / duration) * 100)}%: the rest is core story. Reaching ${lvl.name} would mean cutting story points or core units.`);
+  }
+
+  // ---- 2. Runs of kept sentences -----------------------------------------
+  const runs: Array<[number, number]> = [];
+  for (let i = 0; i < S.length; i++) {
+    if (!keep[unitOf[i]]) continue;
+    const last = runs[runs.length - 1];
+    if (last && last[1] === i - 1) last[1] = i;
+    else runs.push([i, i]);
+  }
+  if (runs.length === 0) {
+    return emptyPlan(lvl, duration, dropped, notes, analyticsApplied, storyPointIdx.size);
+  }
+  const trims: CutPlan["trims"] = [];
+
+  // Scene 1 opens on the earliest strong moment that needs no setup
+  {
+    const [a, b] = runs[0];
+    const first = S[a];
+    const firstHook = [...hookIdx].filter((i) => i >= a && i <= b).sort((x, y) => x - y)[0];
+    if (firstHook !== undefined && S[firstHook].start - first.start > settings.firstHookWithinSec) {
+      const skipped = S[firstHook].start - first.start;
+      let safe = skipped <= 45;
+      for (let i = a; i < firstHook && safe; i++) if (storyPointIdx.has(i) || cutBefore.has(i)) safe = false;
+      if (safe) {
+        trims.push({ start: S[a].start, end: S[firstHook].start, why: "Scene 1 opens on its first hook; the lines before it set nothing up that a later scene needs" });
+        runs[0][0] = firstHook;
+      }
+    }
+  }
+
+  // ---- 3. Candidate breaks and their scores -------------------------------
+  const B = settings.breakScores;
+  const cutIn = (lo: number, hi: number): number | null => {
+    const k = lowerBound(cuts, lo);
+    return k < cuts.length && cuts[k] <= hi ? cuts[k] : null;
+  };
+  const lastCutIn = (lo: number, hi: number): number | null => {
+    const k = lowerBound(cuts, hi + 1e-6) - 1;
+    return k >= 0 && cuts[k] >= lo ? cuts[k] : null;
+  };
+  /** Where a scene can end after sentence i, given the next thing that must not be cut into. */
+  const outPoint = (i: number, hi: number): { t: number; clean: boolean } => {
+    const end = S[i].end;
+    const c = cutIn(end, Math.min(hi, end + 2));
+    if (c !== null) return { t: c, clean: true };
+    return { t: Math.min(hi, end + settings.handleAfterLineSec), clean: false };
+  };
+  /** Where a scene can start before sentence i, no earlier than lo. */
+  const inPoint = (i: number, lo: number): { t: number; clean: boolean; reason: string | null } => {
+    const line = S[i].start;
+    const unit = map.units[unitOf[i]];
+    if (unit.needsVisual && sIndex.get(unit.first) === i && line - lo > settings.dropDeadAirUpToSec) {
+      const c = cutIn(lo, line) ?? lo;
+      return { t: c, clean: true, reason: "a no-dialogue stretch the unit needs on screen" };
+    }
+    const c = lastCutIn(Math.max(lo, line - settings.leadInMaxSec), line);
+    if (c !== null) return { t: c, clean: true, reason: null };
+    return { t: Math.max(lo, line - settings.handleBeforeLineSec), clean: false, reason: null };
+  };
+
+  // Loudness: is the 30 s before t in the top quartile of the title?
+  const loud = input.loudness && input.loudness.length > 30 ? input.loudness : null;
+  let loudEnding = (_t: number) => false;
+  if (loud) {
+    const prefix = [0];
+    for (const v of loud) prefix.push(prefix[prefix.length - 1] + (Number.isFinite(v) ? v : -90));
+    const mean30 = (t: number) => {
+      const b = Math.min(loud.length, Math.max(1, Math.round(t)));
+      const a = Math.max(0, b - 30);
+      return (prefix[b] - prefix[a]) / Math.max(1, b - a);
+    };
+    const all: number[] = [];
+    for (let t = 30; t <= loud.length; t += 5) all.push(mean30(t));
+    all.sort((x, y) => x - y);
+    const q3 = all[Math.floor(all.length * 0.75)] ?? Infinity;
+    loudEnding = (t: number) => mean30(t) >= q3;
+  }
+  const opensOnStoryPoint = (inT: number) => {
+    for (const i of storyPointIdx) if (S[i].start >= inT && S[i].start <= inT + 10) return true;
+    return false;
+  };
+
+  interface Node {
+    run: number;
+    /** Break between sentence `after` and the next kept one (−1 for a run start). */
+    after: number;
+    next: number;
+    out: number;
+    inn: number;
+    score: number;
+    kind: BreakKind;
+    why: string | null;
+    flags: string[];
+    leadInReason: string | null;
+  }
+  const scoreBreak = (i: number, j: number, out: { t: number; clean: boolean }, inn: { t: number; clean: boolean }) => {
+    let kind: BreakKind = "plain";
+    let why: string | null = null;
+    if (cutBefore.has(j)) {
+      kind = "hook";
+      why = cutBefore.get(j)!;
+    } else if (unitOf[i] !== unitOf[j] || j !== i + 1) {
+      const u = map.units[unitOf[i]];
+      kind = u.endsOn === "unresolved" ? "unresolved" : "resolved";
+      why = u.endsWith;
+    }
+    let score = kind === "hook" ? B.hook : kind === "unresolved" ? B.unitUnresolved : kind === "resolved" ? B.unitResolved : B.plain;
+    if (out.clean && inn.clean) score += B.onCameraCut;
+    else score -= B.offCameraCutPenalty;
+    if (loudEnding(out.t)) score += B.loudEnding;
+    if (opensOnStoryPoint(inn.t)) score += B.nextOpensOnStoryPoint;
+    const nu = map.units[unitOf[j]];
+    if (sIndex.get(nu.first) === j && nu.opener === "weak") score -= B.weakOpenerPenalty;
+    const flags: string[] = [];
+    if (!out.clean) flags.push("out on a pause, no camera cut");
+    if (!inn.clean) flags.push("in on a pause, no camera cut");
+    return { kind, why, score, flags };
+  };
+
+  const nodes: Node[] = [];
+  const runStart: number[] = [];
+  const runEnd: number[] = [];
+  for (let r = 0; r < runs.length; r++) {
+    const [a, b] = runs[r];
+    const prevEnd = a > 0 ? S[a - 1].end : 0;
+    const lo = r === 0 ? (a > 0 ? (S[a - 1].end + S[a].start) / 2 : 0) : prevEnd;
+    const sIn = inPoint(a, Math.max(0, lo));
+    runStart.push(nodes.length);
+    nodes.push({ run: r, after: -1, next: a, out: sIn.t, inn: sIn.t, score: 0, kind: "plain", why: null, flags: sIn.clean ? [] : ["in on a pause, no camera cut"], leadInReason: sIn.reason });
+    for (let i = a; i < b; i++) {
+      const gap = S[i + 1].start - S[i].end;
+      if (gap < settings.minBreakGapSec) continue;
+      if (!S[i].complete && gap < 1) continue; // never between two halves of one thought
+      const out = outPoint(i, S[i + 1].start);
+      const inn = inPoint(i + 1, out.t);
+      const sc = scoreBreak(i, i + 1, out, inn);
+      nodes.push({ run: r, after: i, next: i + 1, out: out.t, inn: Math.max(out.t, inn.t), ...sc, leadInReason: inn.reason });
+    }
+    const hi = b + 1 < S.length ? S[b + 1].start : duration;
+    const isLast = r === runs.length - 1;
+    const out = isLast ? { t: Math.min(duration, Math.max(S[b].end + settings.handleAfterLineSec, outPoint(b, hi).t)), clean: true } : outPoint(b, hi);
+    const nextKept = isLast ? -1 : runs[r + 1][0];
+    const sc = isLast ? { kind: "end" as BreakKind, why: null, score: 0, flags: [] as string[] } : scoreBreak(b, nextKept, out, inPoint(nextKept, S[nextKept - 1]?.end ?? 0));
+    runEnd.push(nodes.length);
+    nodes.push({ run: r, after: b, next: nextKept, out: out.t, inn: out.t, ...sc, leadInReason: null });
+  }
+
+  // ---- 4. Dynamic programming over the breaks ------------------------------
+  const windows = sceneWindows(settings, input.longestScene);
+  const K = windows.opening.length; // states 0..K: scene index, capped
+  const windowFor = (k: number) => (k < K ? windows.opening[k] : windows.standard);
+  const solve = (perSceneCost: number) => {
+    const n = nodes.length;
+    const cost: number[][] = Array.from({ length: n }, () => new Array(K + 1).fill(Infinity));
+    const back: Array<Array<[number, number] | null>> = Array.from({ length: n }, () => new Array(K + 1).fill(null));
+    cost[runStart[0]][0] = 0;
+    for (let r = 0; r < runs.length; r++) {
+      if (r > 0) {
+        // The forced break between runs: the scene index carries over
+        for (let k = 0; k <= K; k++) {
+          if (cost[runEnd[r - 1]][k] < cost[runStart[r]][k]) {
+            cost[runStart[r]][k] = cost[runEnd[r - 1]][k];
+            back[runStart[r]][k] = [runEnd[r - 1], k];
+          }
+        }
+      }
+      for (let x = runStart[r]; x < runEnd[r]; x++) {
+        for (let k = 0; k <= K; k++) {
+          const c0 = cost[x][k];
+          if (!Number.isFinite(c0)) continue;
+          const w = windowFor(k);
+          const startT = nodes[x].inn;
+          for (let y = x + 1; y <= runEnd[r]; y++) {
+            const L = nodes[y].out - startT;
+            if (L <= 0) continue;
+            const forced = y === runEnd[r];
+            if (L > 2 * w.max && !forced) {
+              y = runEnd[r] - 1; // too long to be a scene; only the run's end is still worth trying
+              continue;
+            }
+            const yn = nodes[y];
+            const isFinal = yn.kind === "end";
+            let len: number;
+            if (L >= w.min && L <= w.max) len = B.lengthCostPerSec * Math.abs(L - w.aim);
+            else if (k < K && L > w.max && L <= w.max + settings.openingHookOverrunSec && yn.kind === "hook") len = B.lengthCostPerSec * Math.abs(L - w.aim) + 1;
+            else len = 50 + 0.5 * (L < w.min ? w.min - L : L - w.max);
+            const hook = isFinal ? 0 : yn.score * w.weight;
+            const total = c0 + len + perSceneCost - hook;
+            const k2 = Math.min(K, k + 1);
+            if (total < cost[y][k2]) {
+              cost[y][k2] = total;
+              back[y][k2] = [x, k];
+            }
+          }
+        }
+      }
+    }
+    const endNode = runEnd[runs.length - 1];
+    let bestK = 0;
+    for (let k = 1; k <= K; k++) if (cost[endNode][k] < cost[endNode][bestK]) bestK = k;
+    // Walk back: a list of [startNode, endNode] scenes
+    const scenes: Array<[number, number, number]> = [];
+    let y = endNode;
+    let k = bestK;
+    while (back[y][k]) {
+      const [x, kx] = back[y][k]!;
+      if (nodes[x].run === nodes[y].run) scenes.push([x, y, kx]);
+      y = x;
+      k = kx;
+    }
+    scenes.reverse();
+    let misses = 0;
+    let hooks = 0;
+    scenes.forEach(([x, yy, kx], idx) => {
+      const L = nodes[yy].out - nodes[x].inn;
+      const w = windowFor(kx);
+      if (L < w.min - 0.5 || L > w.max + (kx < K ? settings.openingHookOverrunSec : 0) + 0.5) misses++;
+      if (idx < scenes.length - 1 && nodes[yy].kind === "hook") hooks++;
+    });
+    const breaks = Math.max(1, scenes.length - 1);
+    return { scenes, misses, hookShare: hooks / breaks };
+  };
+
+  const sweep: CutPlan["sweep"] = [];
+  let best: ReturnType<typeof solve> | null = null;
+  let bestCost = B.perSceneCostSweep[0];
+  for (const c of B.perSceneCostSweep) {
+    const res = solve(c);
+    sweep.push({ perSceneCost: c, scenes: res.scenes.length, hookShare: Math.round(res.hookShare * 100) / 100, misses: res.misses });
+    if (!best || res.misses < best.misses || (res.misses === best.misses && res.hookShare > best.hookShare + 1e-9)) {
+      best = res;
+      bestCost = c;
+    }
+  }
+
+  // ---- 5. Scenes: openings, titles, report --------------------------------
+  const sentenceAt = (t: number, from: "after" | "before") => {
+    if (from === "after") {
+      const k = S.findIndex((s) => s.start >= t - 0.05);
+      return k;
+    }
+    for (let k = S.length - 1; k >= 0; k--) if (S[k].end <= t + 0.05) return k;
+    return -1;
+  };
+  const scenes: PlannedScene[] = best!.scenes.map(([x, y, kx]) => {
+    const sx = nodes[x];
+    const sy = nodes[y];
+    let start = sx.inn;
+    const end = sy.out;
+    const flags = [...sx.flags.filter((f) => f.startsWith("in")), ...sy.flags.filter((f) => f.startsWith("out"))];
+    let leadInReason = sx.leadInReason;
+    // Weak opener: skip to the unit's hook when nothing needed is skipped and the scene still fits
+    const firstIdx = sentenceAt(start, "after");
+    if (firstIdx >= 0) {
+      const u = map.units[unitOf[firstIdx]];
+      const h = u.hook ? sIndex.get(u.hook)! : -1;
+      if (sIndex.get(u.first) === firstIdx && u.opener === "weak" && h > firstIdx && S[h].start - S[firstIdx].start <= 15) {
+        let safe = true;
+        for (let i = firstIdx; i < h; i++) if (storyPointIdx.has(i)) safe = false;
+        const w = windowFor(kx);
+        const newIn = inPoint(h, S[h - 1].end);
+        if (safe && end - newIn.t >= w.min) {
+          trims.push({ start, end: newIn.t, why: `weak opening skipped to "${S[h].text.slice(0, 60)}"` });
+          start = newIn.t;
+          leadInReason = newIn.reason;
+        }
+      }
+    }
+    const openIdx = sentenceAt(start, "after");
+    const closeIdx = sentenceAt(end, "before");
+    const leadIn = openIdx >= 0 ? Math.max(0, S[openIdx].start - start) : 0;
+    if (leadIn > settings.leadInMaxSec + 0.05 && !leadInReason) flags.push(`${leadIn.toFixed(1)} s before the first line`);
+    const w = windowFor(kx);
+    const L = end - start;
+    if (L < w.min - 0.5 || L > w.max + 0.5) flags.push(`${Math.round(L)} s, outside ${Math.round(w.min)}–${Math.round(w.max)} s`);
+    const unitIds = [...new Set(Array.from({ length: Math.max(0, closeIdx - openIdx + 1) }, (_, k) => map.units[unitOf[openIdx + k]]?.id).filter(Boolean))] as string[];
+    return {
+      start: round2(start),
+      end: round2(end),
+      title: "",
+      quoted: false,
+      opening: openIdx >= 0 ? S[openIdx].id : null,
+      closing: closeIdx >= 0 ? S[closeIdx].id : null,
+      endsOn: sy.kind,
+      endsWhy: sy.why,
+      leadIn: round2(leadIn),
+      leadInReason,
+      flags,
+      units: unitIds,
+    };
+  });
+
+  // Gaps between scenes are trims too
+  for (let i = 1; i < scenes.length; i++) {
+    const gap = scenes[i].start - scenes[i - 1].end;
+    if (gap > 0.5) {
+      const droppedUnit = dropped.find((d) => {
+        const u = map.units.find((x) => x.id === d.unit)!;
+        return u.outerStart >= scenes[i - 1].end - 1 && u.outerEnd <= scenes[i].start + 1;
+      });
+      if (!droppedUnit) trims.push({ start: scenes[i - 1].end, end: scenes[i].start, why: gap <= settings.dropDeadAirUpToSec ? "dead air between scenes" : "pause between scenes" });
+    }
+  }
+
+  assignTitles(scenes, map, S, sIndex, unitOf, cutBefore, storyPointIdx);
+
+  const keptSeconds = scenes.reduce((s, x) => s + (x.end - x.start), 0);
+  const breaks = scenes.slice(0, -1);
+  let firstHookSec: number | null = null;
+  if (scenes.length) {
+    const s0 = scenes[0];
+    const h = [...hookIdx].filter((i) => S[i].start >= s0.start - 0.05 && S[i].start <= s0.end).sort((a, b) => a - b)[0];
+    firstHookSec = h === undefined ? null : round2(Math.max(0, S[h].start - s0.start));
+  }
+  let spKept = 0;
+  for (const i of storyPointIdx) if (scenes.some((s) => S[i].start >= s.start - 0.05 && S[i].end <= s.end + 0.05)) spKept++;
+
+  return {
+    level: lvl.level,
+    levelName: lvl.name,
+    range: [lvl.min, lvl.max],
+    sourceDuration: duration,
+    keptSeconds: round2(keptSeconds),
+    retained: Math.round((keptSeconds / duration) * 1000) / 1000,
+    scenes,
+    dropped,
+    trims,
+    storyPoints: { kept: spKept, total: storyPointIdx.size, analyticsApplied },
+    hookCoverage: {
+      breaks: breaks.length,
+      onHook: breaks.filter((s) => s.endsOn === "hook").length,
+      unresolved: breaks.filter((s) => s.endsOn === "hook" || s.endsOn === "unresolved").length,
+    },
+    firstHookSec,
+    sweep,
+    perSceneCost: bestCost,
+    notes,
+  };
+}
+
+function assignTitles(
+  scenes: PlannedScene[],
+  map: StoryMap,
+  S: Sentence[],
+  sIndex: Map<string, number>,
+  unitOf: number[],
+  cutBefore: Map<number, string>,
+  storyPointIdx: Set<number>,
+): void {
+  const used = new Set<string>();
+  const usedDescriptive = new Map<string, number>();
+  for (const sc of scenes) {
+    const options: Array<{ text: string; score: number; i: number }> = [];
+    for (const u of map.units) for (const q of u.quotes ?? []) {
+      const i = sIndex.get(q.sentence);
+      if (i === undefined || S[i].start < sc.start - 0.05 || S[i].end > sc.end + 0.05) continue;
+      if (!isVerbatim(q.text, S[i].text)) continue;
+      const words = quoteWords(q.text).length;
+      if (words < 2 || words > 10) continue;
+      let score = 0;
+      if (cutBefore.has(i) || storyPointIdx.has(i)) score += 2;
+      if (words >= 3 && words <= 8) score += 1;
+      if (/\?$/.test(q.text.trim())) score += 0.5;
+      // A title keeps ? and ! but drops a trailing full stop or comma
+      options.push({ text: q.text.trim().replace(/[.,;:…]+$/, ""), score, i });
+    }
+    options.sort((a, b) => b.score - a.score || a.i - b.i);
+    const pick = options.find((o) => !used.has(quoteWords(o.text).join(" ")));
+    if (pick) {
+      used.add(quoteWords(pick.text).join(" "));
+      sc.title = `"${titleCase(pick.text)}"`;
+      sc.quoted = true;
+      continue;
+    }
+    // No usable line: the main unit's own title
+    const counts = new Map<number, number>();
+    const a = sc.opening ? sIndex.get(sc.opening)! : 0;
+    const b = sc.closing ? sIndex.get(sc.closing)! : a;
+    for (let i = a; i <= b; i++) counts.set(unitOf[i], (counts.get(unitOf[i]) ?? 0) + (S[i].end - S[i].start));
+    const main = [...counts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 0;
+    const base = map.units[main]?.title || "Untitled scene";
+    const n = (usedDescriptive.get(base) ?? 0) + 1;
+    usedDescriptive.set(base, n);
+    sc.title = n > 1 ? `${base} (${n})` : base;
+    sc.quoted = false;
+    sc.flags.push("no quotable line; descriptive title");
+  }
+}
+
+function emptyPlan(lvl: { level: number; name: string; min: number; max: number }, duration: number, dropped: CutPlan["dropped"], notes: string[], analyticsApplied: boolean, sp: number): CutPlan {
+  return {
+    level: lvl.level,
+    levelName: lvl.name,
+    range: [lvl.min, lvl.max],
+    sourceDuration: duration,
+    keptSeconds: 0,
+    retained: 0,
+    scenes: [],
+    dropped,
+    trims: [],
+    storyPoints: { kept: 0, total: sp, analyticsApplied },
+    hookCoverage: { breaks: 0, onHook: 0, unresolved: 0 },
+    firstHookSec: null,
+    sweep: [],
+    perSceneCost: 0,
+    notes: [...notes, "Nothing is left to cut into scenes."],
+  };
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}

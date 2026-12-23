@@ -145,7 +145,14 @@ export const TOOL_SCHEMAS: (ToolSchema & { name: ToolName })[] = [
                 type: "string",
                 description: "Required for remove and update.",
               },
-              start: { type: "number", description: "Source-timeline seconds." },
+              units: {
+                type: "array",
+                items: { type: "string" },
+                description: "Story Map units for the whole segment, consecutive, e.g. [\"U4\",\"U5\"]. Code sets start and end at their sentence edges.",
+              },
+              from_sentence: { type: "string", description: "First sentence of the segment (e.g. S120). Code sets start. On update, alone it moves only the start." },
+              to_sentence: { type: "string", description: "Last sentence of the segment (e.g. S164). Code sets end. On update, alone it moves only the end." },
+              start: { type: "number", description: "Source-timeline seconds. Use units or sentences instead when the Story Map covers the moment." },
               end: { type: "number", description: "Source-timeline seconds." },
               title: {
                 type: "string",
@@ -208,6 +215,26 @@ export const TOOL_SCHEMAS: (ToolSchema & { name: ToolName })[] = [
     },
   },
   {
+    name: "plan_cut",
+    description:
+      "Microseries only. Builds the whole cut the runbook's way and replaces the current cut with it: drops what the keep level allows by what it contributes, picks every break (right before an answer wherever the windows allow), sets each scene's opening and gives it a verbatim title. Returns the plan scene by scene, with what each opens and ends on, plus the runbook's checks. Call it first; then review it like an editor.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "record_decision",
+    description:
+      "Microseries only. Records a runbook exception you're keeping on purpose, with the reason the producer will read: drop_story_point (ref = the sentence id), keep_level (the kept share is outside the level's range), lead_in (ref = segment id; a long lead-in earns its place), opening_exception (ref = segment id; an opening scene misses its window, hook or cliffhanger), title (ref = segment id; a quoted title that isn't verbatim). Clears the matching check.",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["drop_story_point", "keep_level", "lead_in", "opening_exception", "title"] },
+        ref: { type: "string", description: "Sentence id for a story point, segment id otherwise; omit for keep_level." },
+        reason: { type: "string" },
+      },
+      required: ["kind", "reason"],
+    },
+  },
+  {
     name: "finish_turn",
     description:
       "End your turn. Call this when the cut satisfies the brief and the budget, when you have answered the producer's question, or when something has genuinely blocked you. Summarize what you did and flag anything you are unsure about.",
@@ -250,6 +277,10 @@ export function toolLabel(name: ToolName, input: unknown): string {
       return "Checking the budget";
     case "ask_user":
       return "Asking you a question";
+    case "plan_cut":
+      return "Planning the cut with the runbook";
+    case "record_decision":
+      return "Noting a runbook exception";
     case "finish_turn":
       return "Wrapping up";
     default:
@@ -281,4 +312,10 @@ function range(start: unknown, end: unknown): string {
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+const MICROSERIES_ONLY: ToolName[] = ["plan_cut", "record_decision"];
+/** The tools offered for a brief: the runbook tools only for a microseries. */
+export function toolSchemasFor(format: string | undefined): typeof TOOL_SCHEMAS {
+  return format === "microseries" ? TOOL_SCHEMAS : TOOL_SCHEMAS.filter((t) => !MICROSERIES_ONLY.includes(t.name));
 }

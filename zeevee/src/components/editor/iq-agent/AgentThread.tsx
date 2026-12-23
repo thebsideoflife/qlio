@@ -319,7 +319,7 @@ function ToolRow({ item }: { item: ToolItem }) {
             <div className="space-y-1">
               <p className="text-destructive">{item.error.message}</p>
               <p className="text-muted-foreground">
-                What the editor was told to do: {item.error.hint}
+                What Qlio Studio was told to do: {item.error.hint}
               </p>
               {item.error.detail && <Detail text={item.error.detail} />}
             </div>

@@ -102,6 +102,7 @@ export async function getThread(
     // otherwise hand back `undefined` and turn every later increment into NaN.
     cost: { ...emptyCostMeter(), ...((item.cost as Partial<CostMeter>) ?? {}) },
     examined: parseJson<Interval[]>(item.examinedJson, []),
+    decisions: parseJson<NonNullable<ThreadState["decisions"]>>(item.decisionsJson, []),
     pendingMessages: (item.pendingMessages as PendingMessage[] | undefined) ?? [],
     promptVersion: item.promptVersion ? String(item.promptVersion) : undefined,
     promptOverrides: item.promptOverrides as PromptOverrides | undefined,
@@ -292,6 +293,7 @@ export interface PersistPayload {
   ledger?: Ledger;
   cost?: CostMeter;
   examined?: Interval[];
+  decisions?: ThreadState["decisions"];
   run?: RunState;
   openQuestionId?: string | null;
 }
@@ -423,6 +425,9 @@ function stateValues(payload: PersistPayload, sets: string[]): Record<string, un
   }
   if (payload.examined) {
     put("examinedJson", ":examined", JSON.stringify(payload.examined));
+  }
+  if (payload.decisions) {
+    put("decisionsJson", ":decisions", JSON.stringify(payload.decisions));
   }
   if (payload.cost) {
     sets.push("cost = :cost");

@@ -20,6 +20,7 @@ import { TwelveLabs } from "twelvelabs-js";
 import type { ChunkInfo } from "../twelvelabs";
 import { buildChunkFacts } from "./chunks";
 import type { StoredSegmentMetadata } from "../../types/segment-metadata";
+import { SEGMENT_METADATA_ATTRS, readSegmentMetadata, stageSegmentMetadata, updateExpression } from "../segmentMetadataStore";
 import type { AgentSegment, Brief, VideoFacts } from "./types";
 
 const docClient = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
@@ -129,6 +130,12 @@ export async function loadProjectContext(
         : undefined,
     sourceBucket: bucket,
     sourceKey: key,
+    ...(asset.showInfo && typeof asset.showInfo === "object" && Object.keys(asset.showInfo).length
+      ? { showInfo: asset.showInfo as Record<string, unknown> }
+      : {}),
+    ...(typeof asset.category === "string" ? { category: asset.category } : {}),
+    storyMapReady: asset.storyMapStatus === "ready",
+    shotsReady: asset.shotsStatus === "ready",
   };
 
   const metadata = (project.metadata ?? {}) as Record<string, unknown>;
@@ -155,6 +162,8 @@ export type GenerationInputs = {
   minSegmentDuration?: number | null;
   maxSegmentDuration?: number | null;
   targetPercent?: number | null;
+  keepLevel?: number | null;
+  medium?: string | null;
   autoFrame?: boolean | null;
   targetAspectRatio?: string | null;
 };
@@ -168,6 +177,8 @@ export function metadataToBrief(
     assetType: asStringOrUndefined(metadata.assetType ?? metadata.type),
     platform: asStringOrUndefined(metadata.platform),
     targetPercent: asNumberOrNull(metadata.targetPercent),
+    keepLevel: asNumberOrNull(metadata.keepLevel),
+    medium: metadata.medium === "tv" || metadata.medium === "phone" ? metadata.medium : undefined,
     minSegmentDuration: asNumberOrUndefined(metadata.minSegmentDuration),
     maxSegmentDuration: asNumberOrUndefined(metadata.maxSegmentDuration),
     userPrompt: asStringOrUndefined(metadata.userPrompt),
@@ -187,6 +198,8 @@ export function briefToGenerationInputs(brief: Partial<Brief>): GenerationInputs
     minSegmentDuration: brief.minSegmentDuration ?? null,
     maxSegmentDuration: brief.maxSegmentDuration ?? null,
     targetPercent: brief.targetPercent ?? null,
+    keepLevel: brief.keepLevel ?? null,
+    medium: brief.medium ?? null,
   };
   if (brief.autoFrame !== undefined) {
     inputs.autoFrame = brief.autoFrame !== false;
@@ -380,15 +393,12 @@ export async function readProjectMetadataState(
     new GetCommand({
       TableName: PROJECTS_TABLE,
       Key: { projectId },
-      ProjectionExpression:
-        "segmentMetadata, thumbnailKey, thumbnailContentHash",
+      ProjectionExpression: `${SEGMENT_METADATA_ATTRS}, thumbnailKey, thumbnailContentHash`,
     }),
   );
   const item = result.Item ?? {};
   return {
-    segmentMetadata: Array.isArray(item.segmentMetadata)
-      ? (item.segmentMetadata as StoredSegmentMetadata[])
-      : [],
+    segmentMetadata: await readSegmentMetadata(item),
     thumbnailKey:
       typeof item.thumbnailKey === "string" ? item.thumbnailKey : undefined,
     thumbnailContentHash:
@@ -402,16 +412,17 @@ export async function writeProjectSegmentMetadata(
   projectId: string,
   metadata: StoredSegmentMetadata[],
 ): Promise<void> {
+  const staged = await stageSegmentMetadata(projectId, metadata);
   await docClient.send(
     new UpdateCommand({
       TableName: PROJECTS_TABLE,
       Key: { projectId },
-      UpdateExpression: "SET segmentMetadata = :meta, updatedAt = :now",
+      UpdateExpression: updateExpression([staged.set, "updatedAt = :now"], [staged.remove]),
       // The project must already exist; creating one from here would produce a
       // row with metadata and nothing else.
       ConditionExpression: "attribute_exists(projectId)",
       ExpressionAttributeValues: {
-        ":meta": metadata,
+        ...staged.values,
         ":now": new Date().toISOString(),
       },
     }),

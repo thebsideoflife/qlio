@@ -61,7 +61,7 @@ function TitleMenuItems({ asset, actions, ready }: { asset: Asset; actions: Titl
   return (
     <>
       {ready && (
-        <DropdownMenuItem onSelect={() => actions.onNewVertical(asset)}>New vertical from this title</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => actions.onNewVertical(asset)}>New Cut from this title</DropdownMenuItem>
       )}
       {actions.parentName(asset) ? (
         <DropdownMenuItem onSelect={() => actions.onUnjoin(asset)}>Remove from “{actions.parentName(asset)}”</DropdownMenuItem>
@@ -149,7 +149,7 @@ export function VerticalPoster({
         <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
         <div className="absolute inset-x-0 bottom-0 p-3">
           <p className="text-[13px] font-semibold leading-snug text-white line-clamp-2">
-            {project.title || "Untitled vertical"}
+            {project.title || "Untitled cut"}
           </p>
           <p className="mt-0.5 text-[11px] text-white/70 truncate">
             {sourceName} · {project.segmentCount} {project.segmentCount === 1 ? "clip" : "clips"}
@@ -157,12 +157,12 @@ export function VerticalPoster({
         </div>
       </button>
       <DropdownMenu>
-        <MenuButton label={`More for ${project.title || "this vertical"}`} />
+        <MenuButton label={`More for ${project.title || "this cut"}`} />
         <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuItem onSelect={onOpen}>Open</DropdownMenuItem>
           <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
           <DropdownMenuItem className="text-red-600 focus:text-red-600 dark:text-red-400" onSelect={onDelete}>
-            Delete vertical…
+            Delete cut…
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{asset.title}</DropdownMenuLabel>
@@ -262,7 +262,7 @@ export function TitlePoster({
           {ready && (
             <span className="inline-flex items-center gap-1 rounded-full bg-foreground px-2.5 py-1 text-[11px] font-semibold text-background">
               {creating ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
-              Make a vertical
+              Make a cut
             </span>
           )}
         </div>
@@ -335,9 +335,9 @@ export function TitleGroupPoster({
         onClick={onOpen}
         aria-label={
           joined
-            ? `${name}: ${titleCount} titles, ${projects.length} verticals`
+            ? `${name}: ${titleCount} titles, ${projects.length} cuts`
             : stacked
-              ? `${name}: ${projects.length} verticals`
+              ? `${name}: ${projects.length} cuts`
               : `Open ${projects[0]?.title || name}`
         }
         className={cn(
@@ -350,16 +350,16 @@ export function TitleGroupPoster({
         <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
         {stacked && (
           <span className="absolute top-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm">
-            {joined ? `${titleCount} titles` : `${projects.length} verticals`}
+            {joined ? `${titleCount} titles` : `${projects.length} cuts`}
           </span>
         )}
         <div className="absolute inset-x-0 bottom-0 p-3">
           <p className="text-[13px] font-semibold leading-snug text-white line-clamp-2">
-            {stacked ? name : projects[0]?.title || "Untitled vertical"}
+            {stacked ? name : projects[0]?.title || "Untitled cut"}
           </p>
           <p className="mt-0.5 text-[11px] text-white/70 truncate">
             {joined
-              ? `${projects.length} ${projects.length === 1 ? "vertical" : "verticals"}`
+              ? `${projects.length} ${projects.length === 1 ? "cut" : "cuts"}`
               : stacked
               ? asset.series
                 ? asset.title
@@ -371,7 +371,7 @@ export function TitleGroupPoster({
       <DropdownMenu>
         <MenuButton label={`More for ${asset.title}`} />
         <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuItem onSelect={onOpen}>{joined ? "Show titles" : stacked ? "Show verticals" : "Open"}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={onOpen}>{joined ? "Show titles" : stacked ? "Show cuts" : "Open"}</DropdownMenuItem>
           <DropdownMenuSeparator />
           <TitleMenuItems asset={asset} actions={titleActions} ready />
         </DropdownMenuContent>

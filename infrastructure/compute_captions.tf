@@ -31,6 +31,8 @@ resource "aws_lambda_function" "transcribe_asset" {
       BUCKET_NAME    = aws_s3_bucket.media.id
       FFMPEG_PATH    = "/opt/bin/ffmpeg"
       FFPROBE_PATH   = "/opt/bin/ffprobe"
+      # A new transcript starts the Story Map read (story_map.tf)
+      STORY_MAP_FUNCTION_NAME = "${var.project_name}-build-story-map"
     })
   }
 }

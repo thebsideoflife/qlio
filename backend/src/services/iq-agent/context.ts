@@ -12,6 +12,9 @@ import {
   MAX_ITERATIONS,
   TURN_WINDOW,
 } from "./config";
+import { renderScriptBlock, renderStoryMapBlock } from "../story-map/agent";
+import type { StoryMap } from "../story-map/types";
+import { stampLabel, type ResolvedRunbook } from "../runbooks/types";
 import { callClaude, type ClaudeMessage, type SystemBlock } from "./claude";
 import { fmt, renderLedger, renderSegmentTable } from "./ledger";
 import { getPrompt, renderTemplate } from "./prompts";
@@ -44,10 +47,24 @@ export function buildSystemBlocks(params: {
   facts: VideoFacts;
   brief?: Brief;
   overrides?: PromptOverrides;
+  storyMap?: StoryMap;
+  shotCuts?: number[];
+  runbook?: ResolvedRunbook;
 }): SystemBlock[] {
   const { text: systemPrompt } = getPrompt("system", params.overrides);
   return [
     { type: "text", text: systemPrompt },
+    // The runbook this cut follows: data, versioned, scoped to the title
+    ...(params.runbook?.body
+      ? [{ type: "text" as const, text: renderRunbookBlock(params.runbook) }]
+      : []),
+    // The whole story, pinned: never compacted away, cached across steps
+    ...(params.storyMap
+      ? [
+          { type: "text" as const, text: renderStoryMapBlock(params.storyMap, params.shotCuts) },
+          { type: "text" as const, text: renderScriptBlock(params.storyMap, params.shotCuts) },
+        ]
+      : []),
     {
       type: "text",
       text: renderVideoFactsBlock(params.facts, params.brief),
@@ -56,12 +73,35 @@ export function buildSystemBlocks(params: {
   ];
 }
 
+function renderRunbookBlock(runbook: ResolvedRunbook): string {
+  return [
+    `## The runbook for this cut (${stampLabel(runbook.stamp)})`,
+    "This cut is a microseries and follows the runbook below. Where it differs from the general guidance above (for example on scene length, or what a segment is), the runbook wins.",
+    "",
+    "How to work: call plan_cut first. It builds the whole cut the runbook's way and shows you each scene's opening line and the break it ends on. Then review it like an editor, scene by scene against the script:",
+    "- Is each break right before an answer? Where a better break is nearby, move it (edit_segments with sentence ids). Where the source genuinely resolves, leave it; never invent tension.",
+    "- Does each scene open on a line a viewer can enter on? Is anything skipped that a later scene needs?",
+    "- Is each title the strongest verbatim line in the scene? Retitle where a better one exists; quotes must be word for word and used once.",
+    "- Did the keep level drop anything the story needs, or keep a detour? Restore or drop whole stretches between scenes; every scene stays one continuous clip.",
+    "The runbook's checks run on every edit and appear in the budget. Fix what they flag, or keep it on purpose with record_decision and a reason the producer will read. Summarize the cut in plain words when you finish: how many scenes, how much was kept, and anything you weren't sure about.",
+    "",
+    runbook.body,
+  ].join("\n");
+}
+
 function renderVideoFactsBlock(facts: VideoFacts, brief?: Brief): string {
   const lines: string[] = [
     "## The source video",
     `Title: ${facts.title}`,
     `Duration: ${fmt(facts.duration)} (${facts.duration.toFixed(1)} seconds). All timestamps you give or receive are seconds on this timeline.`,
   ];
+  if (facts.category) lines.push(`Type: ${facts.category}`);
+  if (facts.shotsReady) {
+    lines.push("Camera cuts in this video were detected: a start or end you type within half a second of a cut snaps onto it and needs no visual check.");
+  }
+  if (facts.showInfo) {
+    lines.push(`Show info from the producer (trust it over guesses): ${JSON.stringify(facts.showInfo)}`);
+  }
 
   if (facts.isChunked && facts.chunks.length > 1) {
     lines.push(
@@ -80,7 +120,13 @@ function renderVideoFactsBlock(facts: VideoFacts, brief?: Brief): string {
     "These are defaults. Anything the producer says in conversation overrides them.",
   );
 
-  if (brief) {
+  if (brief?.format === "microseries") {
+    lines.push("- Format: microseries, cut by the runbook");
+    lines.push(`- Where it's going: ${brief.medium === "tv" ? "TV (16:9)" : "phone (9:16)"}`);
+    lines.push(`- Keep level: ${brief.keepLevel ? `level ${brief.keepLevel}` : "not chosen; plan_cut uses the Story Map's suggestion"}`);
+    lines.push(`- Longest scene: ${brief.maxSegmentDuration ? fmt(brief.maxSegmentDuration) : "the runbook's standard"}`);
+    if (brief.userPrompt?.trim()) lines.push(`- Producer instructions: ${brief.userPrompt.trim()}`);
+  } else if (brief) {
     lines.push(`- Format: ${brief.format ?? "unspecified"}`);
     if (brief.assetType) lines.push(`- Source type: ${brief.assetType}`);
     if (brief.platform) lines.push(`- Distribution: ${brief.platform}`);
@@ -293,11 +339,14 @@ export async function compactHistory(params: {
   turns: StoredTurn[];
   summary?: string;
   overrides?: PromptOverrides;
+  /** Tokens pinned in the system prompt (the Story Map and script): they share the window. */
+  pinnedTokens?: number;
 }): Promise<CompactionResult> {
   const { turns, summary } = params;
 
   const overWindow = turns.length > TURN_WINDOW * 2;
-  const overTokens = estimateTokens(turns) > CONTEXT_SOFT_TOKEN_CAP;
+  const cap = Math.max(40_000, CONTEXT_SOFT_TOKEN_CAP - (params.pinnedTokens ?? 0));
+  const overTokens = estimateTokens(turns) > cap;
   if (!overWindow && !overTokens) {
     return { turns, summary, compacted: false };
   }

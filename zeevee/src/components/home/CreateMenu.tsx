@@ -65,7 +65,7 @@ export function CreateMenu({ onUpload }: { onUpload: () => void }) {
           <>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-              New vertical from
+              New Cut from
             </DropdownMenuLabel>
             <div className="max-h-72 overflow-y-auto">
               {ready.map((a) => (

@@ -14,8 +14,12 @@
 // ============================================================================
 
 export interface Brief {
-  /** compact_video | episode_recap | highlights | full_video */
+  /** microseries (the runbook cut) | compact_video | episode_recap | highlights | full_video */
   format: string;
+  /** Microseries: how much of the title to keep, 1 Everything … 5 Re-author (runbook keep levels). */
+  keepLevel?: number | null;
+  /** Where it's going: phone (9:16) or tv (16:9). */
+  medium?: "phone" | "tv";
   /** tv | movie | other */
   assetType?: string;
   /** mobile | tv | tiktok | ig | shorts | facebook */
@@ -105,6 +109,8 @@ export interface LedgerCoverage {
 }
 
 export interface Ledger {
+  /** The runbook's checks, for a microseries cut. */
+  runbook?: { summary: string; followed: string };
   videoDuration: number;
   segmentCount: number;
   totalDuration: number;
@@ -196,6 +202,8 @@ export type ToolName =
   | "check_budget"
   | "ask_user"
   | "set_project_title"
+  | "plan_cut"
+  | "record_decision"
   | "finish_turn";
 
 export const TOOL_NAMES: ToolName[] = [
@@ -207,6 +215,8 @@ export const TOOL_NAMES: ToolName[] = [
   "check_budget",
   "ask_user",
   "set_project_title",
+  "plan_cut",
+  "record_decision",
   "finish_turn",
 ];
 
@@ -464,6 +474,8 @@ export interface ThreadState {
    * satisfy the coverage gate would be busywork.
    */
   examined: Interval[];
+  /** Runbook exceptions the agent recorded with a reason (microseries). */
+  decisions?: Array<{ kind: string; ref: string | null; reason: string; at: string }>;
   pendingMessages: PendingMessage[];
   promptVersion?: string;
   promptOverrides?: PromptOverrides;
@@ -502,4 +514,11 @@ export interface VideoFacts {
   transcriptS3Uri?: string;
   sourceBucket?: string;
   sourceKey?: string;
+  /** What the producer told us about the show (series, season, episode, year…). */
+  showInfo?: Record<string, unknown>;
+  category?: string;
+  /** A Story Map has been built for this title (storymaps/{assetId}.json). */
+  storyMapReady?: boolean;
+  /** Camera cuts have been detected (shots/{assetId}.json). */
+  shotsReady?: boolean;
 }
