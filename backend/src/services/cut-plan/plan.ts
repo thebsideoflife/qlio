@@ -382,7 +382,10 @@ export function planCut(input: PlanInput): CutPlan {
     nodes.push({ run: r, after: -1, next: a, out: sIn.t, inn: sIn.t, score: 0, kind: "plain", why: null, flags: sIn.clean ? [] : ["in on a pause, no camera cut"], leadInReason: sIn.reason });
     for (let i = a; i < b; i++) {
       const gap = S[i + 1].start - S[i].end;
-      if (gap < settings.minBreakGapSec) continue;
+      // A known cliffhanger line may come hard on the heels of the one before it (arguments run fast);
+      // any real gap between two complete sentences is enough to break there
+      const knownHook = guideStrength.has(i + 1) || cutBefore.has(i + 1);
+      if (gap < (knownHook && S[i].complete ? 0.04 : settings.minBreakGapSec)) continue;
       if (!S[i].complete && gap < 1) continue; // never between two halves of one thought
       const out = outPoint(i, S[i + 1].start);
       const inn = inPoint(i + 1, out.t);

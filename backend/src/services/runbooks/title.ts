@@ -17,7 +17,7 @@ import type { StoryMap } from "../story-map/types";
 import { addVersion, createRunbook, findRunbook, getVersion } from "./store";
 import type { CutSettings, RunbookEntry, RunbookScope, TitleGuide } from "./types";
 
-export const TITLE_RUNBOOK_PROMPT_VERSION = "title-runbook-1.0.0";
+export const TITLE_RUNBOOK_PROMPT_VERSION = "title-runbook-1.1.0";
 
 /**
  * Settings every written runbook carries: the cliffhanger outranks length.
@@ -88,7 +88,7 @@ ${GOAL}
 1. focus: who this title is about, most important first, as the dialogue names them. Decide by the story: who drives it, who it happens to. Not by fame.
 2. parts: the self-contained stretches of the title, in order, each as its first and last unit id. For a show built from jobs, cases or customers, each one is a part, and the recurring cast's stretches between them belong to the part they lead into. For a single story, use its storylines or acts. Every unit after the opening titles belongs to exactly one part.
    For each part: pull 1–5 (how strongly it pulls a viewer on: escalation, a real confrontation, a payoff worth waiting for, the leads at their best) and keep true or false. Keep the strongest. If the title has three or more parts and one is clearly weaker, drop it (keep false); if every part is strong, keep them all. Never drop the part that holds the title's ending. The cut aims to keep 50–70% of the runtime; coming in a little short is fine when the cliffhangers are strong.
-3. cliffhangers: in the parts you keep, the sentences a part should end right before, because that sentence is the answer, the blow, the reveal, the reply everyone is waiting for. The next part opens on it. Each with why (a few words) and strength 1–5 (5: impossible not to watch the next part). Find one every one to three minutes of kept story; more is better than fewer, the code picks among them. Only real ones.
+3. cliffhangers: in the parts you keep, the sentences a part should end right before, because that sentence is the answer, the blow, the reveal, the reply everyone is waiting for. The next part opens on it. Each with why (a few words) and strength 1–5 (5: impossible not to watch the next part). Find at least one in every 90 seconds of kept story, including one within the first 90 seconds of the first kept part (after the opening titles), and more where the story is hot: confrontations are full of them. More is better than fewer; the code picks the ones that fit the part lengths. Only real ones: the line must be the answer, the blow or the reveal, not just any line.
 4. mustKeep: units in the kept parts that the story can't lose (the setup a payoff needs, the moment a confrontation turns, the leads' best beat), each with why. A handful, not everything.
 5. body: a short runbook in markdown (150–300 words) for the editor cutting this title: who it's about, which parts stay and which goes and why, where the best cliffhangers are, and anything that would break if removed.
 
