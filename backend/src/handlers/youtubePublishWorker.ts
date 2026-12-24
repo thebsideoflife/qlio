@@ -11,13 +11,16 @@
  * - YouTube's daily limit: the job pauses as "waiting_quota" and is resumed
  *   from the Export page once the quota resets (midnight Pacific).
  * - No caption tracks are uploaded.
+ * - The person's Google sign-in arrives in the invocation (never stored) and
+ *   lasts about an hour. If it runs out mid-series the job waits as
+ *   "needs_signin"; signing in again from the Export page finishes it. The
+ *   sign-in is revoked when the job stops for good.
  */
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { accessToken } from "../services/youtube/oauth";
+import { revoke } from "../services/youtube/oauth";
 import { addToPlaylist, createPlaylist, setThumbnail, uploadFromS3, YouTubeApiError } from "../services/youtube/api";
-import { loadChannels } from "../services/youtube/secrets";
 import { readDetail, tally, updateSummary, videoUrl, writeDetail, type PublishJobDetail, type PublishJobSummary } from "../services/youtube/job";
 import { publishAtFor, videoResource } from "../services/youtube/metadata";
 import { readSegmentMetadata } from "../services/segmentMetadataStore";
@@ -29,19 +32,34 @@ const BUCKET_NAME = process.env.BUCKET_NAME!;
 const HANDOFF_MS = 12 * 60 * 1000;
 const MAX_SCENE_ATTEMPTS = 3;
 
-export const handler = async (event: { projectId: string; jobId: string; hop?: number }) => {
+/** Don't start a part with less sign-in left than this. */
+const TOKEN_MARGIN_MS = 4 * 60 * 1000;
+
+interface WorkerEvent {
+  projectId: string;
+  jobId: string;
+  token: string;
+  tokenExpiresAt: number;
+  hop?: number;
+}
+
+export const handler = async (event: WorkerEvent) => {
   const started = Date.now();
-  const { projectId, jobId } = event;
+  const { projectId, jobId, token, tokenExpiresAt } = event;
   const hop = event.hop ?? 0;
+  if (!token) return { skipped: "no sign-in" };
 
   const project = (await doc.send(new GetCommand({ TableName: PROJECTS_TABLE, Key: { projectId }, ConsistentRead: true }))).Item;
   const summary = project?.youtubePublishJob as PublishJobSummary | undefined;
-  if (!project || !summary || summary.jobId !== jobId) return { skipped: "not the current job" };
-  if (summary.status !== "queued" && summary.status !== "uploading") return { skipped: `job is ${summary.status}` };
+  if (!project || !summary || summary.jobId !== jobId || (summary.status !== "queued" && summary.status !== "uploading")) {
+    await revoke(token);
+    return { skipped: "not the current job" };
+  }
 
   const detail = await readDetail(BUCKET_NAME, summary.detailKey);
   if (!detail) {
     await updateSummary(doc, PROJECTS_TABLE, projectId, jobId, { status: "failed", message: "The publish job's details are missing; start it again." });
+    await revoke(token);
     return { failed: "no detail" };
   }
   const save = async (patch: Partial<PublishJobSummary> = {}) => {
@@ -49,20 +67,16 @@ export const handler = async (event: { projectId: string; jobId: string; hop?: n
     return updateSummary(doc, PROJECTS_TABLE, projectId, jobId, { ...tally(detail), heartbeatAt: new Date().toISOString(), ...patch });
   };
 
-  const channel = (await loadChannels())[detail.channelId];
-  if (!channel) {
-    await save({ status: "failed", message: "That YouTube channel is no longer connected. Reconnect it, then resume." });
-    return { failed: "channel" };
+  if (!(await save({ status: "uploading", message: null }))) {
+    await revoke(token);
+    return { skipped: "superseded" };
   }
-
-  let token: string;
-  try {
-    token = await accessToken(channel.refreshToken);
-  } catch (err) {
-    await save({ status: "failed", message: `YouTube refused the channel's sign-in (${(err as Error).message}). Reconnect the channel, then resume.` });
-    return { failed: "auth" };
-  }
-  if (!(await save({ status: "uploading", message: null }))) return { skipped: "superseded" };
+  const needsSignIn = async () => {
+    for (const sc of detail.scenes) if (sc.status === "uploading") sc.status = "pending";
+    await save({ status: "needs_signin", message: "The Google sign-in ran out before every part was up. Sign in again to finish; uploaded parts stay up." });
+    await revoke(token);
+    return { paused: "sign-in expired" };
+  };
 
   const metadata = await readSegmentMetadata(project);
   const metaFor = (id: string) => metadata.find((m) => m.segmentId === id);
@@ -83,15 +97,17 @@ export const handler = async (event: { projectId: string; jobId: string; hop?: n
           new InvokeCommand({
             FunctionName: process.env.AWS_LAMBDA_FUNCTION_NAME!,
             InvocationType: "Event",
-            Payload: Buffer.from(JSON.stringify({ projectId, jobId, hop: hop + 1 })),
+            Payload: Buffer.from(JSON.stringify({ projectId, jobId, token, tokenExpiresAt, hop: hop + 1 } satisfies WorkerEvent)),
           }),
         );
         return { handedOff: true, at: index };
       }
+      if (Date.now() > tokenExpiresAt - TOKEN_MARGIN_MS) return needsSignIn();
       // A cancel from the Export page stops before the next scene
       const now = (await doc.send(new GetCommand({ TableName: PROJECTS_TABLE, Key: { projectId }, ProjectionExpression: "youtubePublishJob", ConsistentRead: true }))).Item?.youtubePublishJob as PublishJobSummary | undefined;
       if (!now || now.jobId !== jobId || now.status === "cancelled") {
         await writeDetail(BUCKET_NAME, summary.detailKey, detail);
+        await revoke(token);
         return { cancelled: true };
       }
 
@@ -168,6 +184,7 @@ export const handler = async (event: { projectId: string; jobId: string; hop?: n
     }
 
     const t = tally(detail);
+    await revoke(token);
     await save({
       status: t.failed > 0 ? "completed_with_errors" : "completed",
       message: t.failed > 0 ? `${t.failed} scene${t.failed === 1 ? "" : "s"} didn't upload. Resume to retry them.` : null,
@@ -175,13 +192,11 @@ export const handler = async (event: { projectId: string; jobId: string; hop?: n
     return { done: true, ...t };
   } catch (err) {
     for (const s of detail.scenes) if (s.status === "uploading") s.status = "pending";
+    if (err instanceof YouTubeApiError && err.isAuth) return needsSignIn();
+    await revoke(token);
     if (err instanceof YouTubeApiError && err.isQuota) {
-      await save({ status: "waiting_quota", message: "YouTube's daily upload limit is reached. Resume after it resets at midnight Pacific; uploaded scenes stay up." });
+      await save({ status: "waiting_quota", message: "YouTube's daily upload limit is reached. Sign in again after it resets at midnight Pacific to finish; uploaded parts stay up." });
       return { paused: "quota" };
-    }
-    if (err instanceof YouTubeApiError && err.isAuth) {
-      await save({ status: "failed", message: "YouTube signed the channel out. Reconnect it, then resume." });
-      return { failed: "auth" };
     }
     console.error("[youtube] publish failed:", err);
     await save({ status: "failed", message: (err as Error).message.slice(0, 300) });

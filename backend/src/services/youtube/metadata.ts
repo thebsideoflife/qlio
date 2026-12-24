@@ -23,6 +23,16 @@ export interface PublishOptions {
   titleStyle: "scene" | "series" | "search";
 }
 
+/** "Just publish": every part goes up private, in series order, titled "Scene | Series, Part N"; the producer changes anything else in YouTube Studio. */
+export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
+  privacy: "private",
+  schedule: { mode: "now" },
+  playlist: { mode: "none" },
+  madeForKids: false,
+  categoryId: "24",
+  titleStyle: "series",
+};
+
 export const YOUTUBE_CATEGORIES: Record<string, string> = {
   "1": "Film & Animation",
   "24": "Entertainment",

@@ -1197,25 +1197,7 @@ export function runbookError(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
 }
 
-// --- YouTube publishing ---
-
-export interface YouTubeChannel {
-  channelId: string;
-  title: string;
-  thumbnailUrl: string | null;
-  connectedAt: string;
-}
-
-export type YouTubePrivacy = "private" | "unlisted" | "public";
-
-export interface YouTubePublishOptions {
-  privacy: YouTubePrivacy;
-  schedule: { mode: "now" } | { mode: "scheduled"; startAt: string; intervalHours: number };
-  playlist: { mode: "none" } | { mode: "create"; title: string };
-  madeForKids: boolean;
-  categoryId: string;
-  titleStyle: "scene" | "series" | "search";
-}
+// --- YouTube publishing: sign in with Google for each publish ---
 
 export interface YouTubeSceneReadiness {
   segmentId: string;
@@ -1225,8 +1207,6 @@ export interface YouTubeSceneReadiness {
   isShort: boolean;
   rendered: boolean;
   current: boolean;
-  thumbnailKey: string | null;
-  hasMetadata: boolean;
 }
 
 export interface YouTubeJobScene {
@@ -1235,25 +1215,21 @@ export interface YouTubeJobScene {
   title: string;
   status: "pending" | "uploading" | "uploaded" | "failed";
   url: string | null;
-  publishAt: string | null;
   isShort: boolean;
   thumbnail: "set" | "skipped" | "failed" | null;
   thumbnailNote: string | null;
-  playlist: "added" | "failed" | null;
   error: string | null;
 }
 
 export interface YouTubeJob {
   jobId: string;
-  status: "queued" | "uploading" | "waiting_quota" | "completed" | "completed_with_errors" | "failed" | "cancelled";
-  channelId: string;
+  status: "queued" | "uploading" | "waiting_quota" | "needs_signin" | "completed" | "completed_with_errors" | "failed" | "cancelled";
   channelTitle: string;
   total: number;
   uploaded: number;
   failed: number;
   createdAt: string;
   updatedAt: string;
-  playlistUrl: string | null;
   message: string | null;
   stalled: boolean;
   scenes: YouTubeJobScene[];
@@ -1261,8 +1237,6 @@ export interface YouTubeJob {
 
 export interface YouTubeProjectStatus {
   configured: boolean;
-  channels: YouTubeChannel[];
-  categories: Array<{ id: string; label: string }>;
   scenes: YouTubeSceneReadiness[];
   vertical: boolean;
   captionsBurnedIn: boolean;
@@ -1275,27 +1249,16 @@ export const getYouTubeStatus = async (projectId: string): Promise<YouTubeProjec
   return response.data;
 };
 
-/** Sends the browser to Google's consent screen; it comes back to returnTo with ?youtube=connected|error. */
-export const connectYouTube = async (returnTo: string): Promise<string> => {
-  const response = await axios.post(`${API_URL}/youtube/connect`, { returnTo }, { headers: getAuthHeaders() });
+/** The Google sign-in page; after signing in the person comes back to returnTo with ?youtube=publishing|error and the upload has started. */
+export const startYouTubePublish = async (projectId: string, input: { segmentIds: string[]; returnTo: string }): Promise<string> => {
+  const response = await axios.post(`${API_URL}/projects/${projectId}/youtube/publish`, input, { headers: getAuthHeaders() });
   return response.data.authUrl;
 };
 
-export const disconnectYouTube = async (channelId: string): Promise<YouTubeChannel[]> => {
-  const response = await axios.post(`${API_URL}/youtube/disconnect`, { channelId }, { headers: getAuthHeaders() });
-  return response.data.channels;
-};
-
-export const publishToYouTube = async (
-  projectId: string,
-  input: { channelId: string; segmentIds?: string[]; options: YouTubePublishOptions },
-): Promise<YouTubeJob> => {
-  const response = await axios.post(`${API_URL}/projects/${projectId}/youtube/publish`, input, { headers: getAuthHeaders() });
-  return response.data.job;
-};
-
-export const resumeYouTubePublish = async (projectId: string): Promise<void> => {
-  await axios.post(`${API_URL}/projects/${projectId}/youtube/resume`, {}, { headers: getAuthHeaders() });
+/** Sign in again to finish an upload that stopped (sign-in ran out, daily limit, a failure). */
+export const resumeYouTubePublish = async (projectId: string, returnTo: string): Promise<string> => {
+  const response = await axios.post(`${API_URL}/projects/${projectId}/youtube/resume`, { returnTo }, { headers: getAuthHeaders() });
+  return response.data.authUrl;
 };
 
 export const cancelYouTubePublish = async (projectId: string): Promise<void> => {
@@ -1308,6 +1271,7 @@ export function youtubeError(err: unknown): string {
   if (data?.error) return data.error;
   return err instanceof Error ? err.message : "Something went wrong.";
 }
+
 // --- Intro clip: a video played before the cut's parts ---
 
 /** Uploads the file and sets it as the cut's intro clip. */

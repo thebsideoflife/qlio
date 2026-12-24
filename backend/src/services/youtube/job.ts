@@ -11,7 +11,7 @@ import type { PublishOptions } from "./metadata";
 
 const s3 = new S3Client({});
 
-export type JobStatus = "queued" | "uploading" | "waiting_quota" | "completed" | "completed_with_errors" | "failed" | "cancelled";
+export type JobStatus = "queued" | "uploading" | "waiting_quota" | "needs_signin" | "completed" | "completed_with_errors" | "failed" | "cancelled";
 export type SceneStatus = "pending" | "uploading" | "uploaded" | "failed";
 
 export interface PublishScene {

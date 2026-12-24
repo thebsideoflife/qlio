@@ -1,15 +1,17 @@
 /**
- * Google OAuth 2.0 (web server flow) for connecting a YouTube channel.
+ * Google OAuth 2.0 (web server flow), one sign-in per publish.
  *
- *   1. POST /youtube/connect: we mint a one-time `state`, store it with where
- *      to send the producer back, and return Google's consent URL.
+ *   1. The Export page asks to publish: we check the parts are ready, mint a
+ *      one-time `state` holding what to publish and where to send the person
+ *      back, and return Google's sign-in URL.
  *   2. Google redirects to GET /youtube/oauth/callback?code&state: we check
- *      the state, swap the code for tokens, read the channel, and store its
- *      refresh token in Secrets Manager.
+ *      the state, swap the code for an access token (about an hour, no
+ *      refresh token), and hand it to the upload worker in its invocation.
+ *      The worker revokes it when the upload ends. Nothing is stored.
  *
- * Scopes: youtube.upload to upload, youtube to make playlists and read the
- * channel. access_type=offline + prompt=consent so Google returns a refresh
- * token every time (it only does on first consent otherwise).
+ * Scopes: youtube.upload to upload and set thumbnails, youtube.readonly to
+ * name the channel. prompt=select_account so the person picks the channel's
+ * account every time.
  */
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { randomBytes } from "crypto";
@@ -18,7 +20,12 @@ import { oauthClient } from "./secrets";
 const s3 = new S3Client({});
 const STATE_TTL_MS = 15 * 60 * 1000;
 
-export const YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"];
+export const YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
+
+/** What a sign-in is for, kept with its one-time state. */
+export type SignInPurpose =
+  | { kind: "publish"; projectId: string; segmentIds: string[] }
+  | { kind: "resume"; projectId: string; jobId: string };
 
 function redirectUri(): string {
   const uri = process.env.YOUTUBE_OAUTH_REDIRECT_URI;
@@ -53,14 +60,14 @@ export function safeReturnTo(returnTo: unknown): string | null {
   return ok ? url.toString() : null;
 }
 
-export async function startConnect(bucket: string, returnTo: string): Promise<string> {
+export async function startSignIn(bucket: string, returnTo: string, purpose: SignInPurpose): Promise<string> {
   const { clientId } = await oauthClient();
   const state = randomBytes(24).toString("hex");
   await s3.send(
     new PutObjectCommand({
       Bucket: bucket,
       Key: stateKey(state),
-      Body: JSON.stringify({ returnTo, createdAt: Date.now() }),
+      Body: JSON.stringify({ returnTo, purpose, createdAt: Date.now() }),
       ContentType: "application/json",
     }),
   );
@@ -69,23 +76,22 @@ export async function startConnect(bucket: string, returnTo: string): Promise<st
     redirect_uri: redirectUri(),
     response_type: "code",
     scope: YOUTUBE_SCOPES.join(" "),
-    access_type: "offline",
-    prompt: "consent",
-    include_granted_scopes: "true",
+    access_type: "online",
+    prompt: "select_account",
     state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
-/** The state's stored return address, once; null when unknown or expired. */
-export async function consumeState(bucket: string, state: string): Promise<{ returnTo: string } | null> {
+/** The state's return address and purpose, once; null when unknown or expired. */
+export async function consumeState(bucket: string, state: string): Promise<{ returnTo: string; purpose: SignInPurpose } | null> {
   if (!/^[a-f0-9]{48}$/.test(state)) return null;
   try {
     const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: stateKey(state) }));
-    const data = JSON.parse(await res.Body!.transformToString()) as { returnTo: string; createdAt: number };
+    const data = JSON.parse(await res.Body!.transformToString()) as { returnTo: string; purpose: SignInPurpose; createdAt: number };
     await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: stateKey(state) }));
-    if (Date.now() - data.createdAt > STATE_TTL_MS) return null;
-    return { returnTo: data.returnTo };
+    if (Date.now() - data.createdAt > STATE_TTL_MS || !data.purpose) return null;
+    return { returnTo: data.returnTo, purpose: data.purpose };
   } catch {
     return null;
   }
@@ -117,19 +123,7 @@ export async function exchangeCode(code: string): Promise<TokenResponse> {
   return tokenRequest({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri(), grant_type: "authorization_code" });
 }
 
-const accessCache = new Map<string, { token: string; expiresAt: number }>();
-
-/** A fresh access token for a stored refresh token (cached until a minute before expiry). */
-export async function accessToken(refreshToken: string): Promise<string> {
-  const hit = accessCache.get(refreshToken);
-  if (hit && hit.expiresAt > Date.now() + 60_000) return hit.token;
-  const { clientId, clientSecret } = await oauthClient();
-  const data = await tokenRequest({ refresh_token: refreshToken, client_id: clientId, client_secret: clientSecret, grant_type: "refresh_token" });
-  accessCache.set(refreshToken, { token: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 });
-  return data.access_token;
-}
-
-/** Revoke a token at Google (best effort: disconnecting must work even if this fails). */
+/** Revoke a token at Google (best effort: the upload is done either way). */
 export async function revoke(token: string): Promise<void> {
   try {
     // The token goes in the body, never the URL (URLs end up in logs)

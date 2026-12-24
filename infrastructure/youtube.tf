@@ -1,4 +1,4 @@
-# --- YouTube publishing (connect a channel, upload a project's rendered scenes) ---
+# --- YouTube publishing (sign in with Google, upload a cut's exported parts) ---
 #
 # Setup, once per environment (nothing works until it's done; the Export
 # page says "YouTube isn't set up" and every route answers 503):
@@ -7,8 +7,8 @@
 #      `youtube_oauth_redirect_uri` output below.
 #   2. Paste {"client_id":"…","client_secret":"…"} into the
 #      ${var.project_name}/youtube-oauth secret in the AWS console.
-# Connected channels' refresh tokens are kept in ${var.project_name}/youtube-connections,
-# written by the API; it starts empty.
+# Qlio stores no YouTube sign-ins: each publish signs in, and the upload
+# worker revokes that access when it finishes.
 
 resource "aws_secretsmanager_secret" "youtube_oauth" {
   name        = "${var.project_name}/youtube-oauth"
@@ -21,30 +21,18 @@ resource "aws_secretsmanager_secret_version" "youtube_oauth" {
   lifecycle { ignore_changes = [secret_string] }
 }
 
-resource "aws_secretsmanager_secret" "youtube_connections" {
-  name        = "${var.project_name}/youtube-connections"
-  description = "Connected YouTube channels and their refresh tokens (written by the API)"
-}
-
-resource "aws_secretsmanager_secret_version" "youtube_connections" {
-  secret_id     = aws_secretsmanager_secret.youtube_connections.id
-  secret_string = jsonencode({ channels = {} })
-  lifecycle { ignore_changes = [secret_string] }
-}
-
 locals {
   youtube_redirect_uri = "${aws_apigatewayv2_api.main.api_endpoint}/youtube/oauth/callback"
   youtube_env = {
-    PROJECTS_TABLE                 = aws_dynamodb_table.projects.name
-    ASSETS_TABLE                   = aws_dynamodb_table.assets.name
-    BUCKET_NAME                    = aws_s3_bucket.media.bucket
-    RENDERS_BUCKET                 = aws_s3_bucket.renders.id
-    API_PASSWORD_SECRET_ARN        = aws_secretsmanager_secret.api_password.arn
-    YOUTUBE_OAUTH_SECRET_ARN       = aws_secretsmanager_secret.youtube_oauth.arn
-    YOUTUBE_CONNECTIONS_SECRET_ARN = aws_secretsmanager_secret.youtube_connections.arn
-    YOUTUBE_OAUTH_REDIRECT_URI     = local.youtube_redirect_uri
-    YOUTUBE_RETURN_ORIGINS         = var.youtube_return_origins
-    YOUTUBE_WORKER_FUNCTION_NAME   = "${var.project_name}-youtube-publish-worker"
+    PROJECTS_TABLE               = aws_dynamodb_table.projects.name
+    ASSETS_TABLE                 = aws_dynamodb_table.assets.name
+    BUCKET_NAME                  = aws_s3_bucket.media.bucket
+    RENDERS_BUCKET               = aws_s3_bucket.renders.id
+    API_PASSWORD_SECRET_ARN      = aws_secretsmanager_secret.api_password.arn
+    YOUTUBE_OAUTH_SECRET_ARN     = aws_secretsmanager_secret.youtube_oauth.arn
+    YOUTUBE_OAUTH_REDIRECT_URI   = local.youtube_redirect_uri
+    YOUTUBE_RETURN_ORIGINS       = var.youtube_return_origins
+    YOUTUBE_WORKER_FUNCTION_NAME = "${var.project_name}-youtube-publish-worker"
   }
 }
 
@@ -68,12 +56,7 @@ resource "aws_iam_role_policy" "youtube_secrets" {
       {
         Effect   = "Allow"
         Action   = ["secretsmanager:GetSecretValue"]
-        Resource = [aws_secretsmanager_secret.youtube_oauth.arn, aws_secretsmanager_secret.youtube_connections.arn]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["secretsmanager:PutSecretValue"]
-        Resource = [aws_secretsmanager_secret.youtube_connections.arn]
+        Resource = [aws_secretsmanager_secret.youtube_oauth.arn]
       }
     ]
   })
@@ -123,6 +106,12 @@ resource "aws_lambda_function" "youtube_publish_worker" {
   }
 }
 
+# A crashed run is never retried by Lambda: that could upload a part twice. Resume is a person's call.
+resource "aws_lambda_function_event_invoke_config" "youtube_publish_worker" {
+  function_name          = aws_lambda_function.youtube_publish_worker.function_name
+  maximum_retry_attempts = 0
+}
+
 # Routes
 resource "aws_apigatewayv2_integration" "youtube" {
   api_id                 = aws_apigatewayv2_api.main.id
@@ -133,10 +122,7 @@ resource "aws_apigatewayv2_integration" "youtube" {
 
 resource "aws_apigatewayv2_route" "youtube" {
   for_each = toset([
-    "GET /youtube/connection",
-    "POST /youtube/connect",
     "GET /youtube/oauth/callback",
-    "POST /youtube/disconnect",
     "GET /projects/{projectId}/youtube",
     "POST /projects/{projectId}/youtube/publish",
     "POST /projects/{projectId}/youtube/resume",

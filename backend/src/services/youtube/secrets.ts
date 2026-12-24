@@ -1,27 +1,17 @@
 /**
- * YouTube credentials, both in Secrets Manager:
- *   YOUTUBE_OAUTH_SECRET_ARN        {"client_id", "client_secret"} of the Google
- *                                   Cloud OAuth client (Web application)
- *   YOUTUBE_CONNECTIONS_SECRET_ARN  {"channels": {channelId: StoredChannel}}
- *                                   the refresh token for each connected channel
- * Refresh tokens never leave the backend; the API returns channel names only.
+ * The Google Cloud OAuth client (Web application) Qlio signs people in with,
+ * in Secrets Manager at YOUTUBE_OAUTH_SECRET_ARN: {"client_id", "client_secret"}.
+ *
+ * Qlio stores no YouTube sign-ins: each publish asks the person to sign in,
+ * uses that short-lived access for the upload, and revokes it when done.
  */
-import { GetSecretValueCommand, PutSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 
 const sm = new SecretsManagerClient({});
 
 export interface OAuthClient {
   clientId: string;
   clientSecret: string;
-}
-
-export interface StoredChannel {
-  channelId: string;
-  title: string;
-  thumbnailUrl: string | null;
-  refreshToken: string;
-  scopes: string[];
-  connectedAt: string;
 }
 
 export class YouTubeNotConfigured extends Error {
@@ -56,28 +46,4 @@ export async function isConfigured(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-export async function loadChannels(): Promise<Record<string, StoredChannel>> {
-  const arn = process.env.YOUTUBE_CONNECTIONS_SECRET_ARN;
-  if (!arn) return {};
-  try {
-    const res = await sm.send(new GetSecretValueCommand({ SecretId: arn }));
-    const parsed = JSON.parse(res.SecretString ?? "{}") as { channels?: Record<string, StoredChannel> };
-    return parsed.channels ?? {};
-  } catch (err) {
-    console.warn("[youtube] could not read connections:", err);
-    return {};
-  }
-}
-
-export async function saveChannels(channels: Record<string, StoredChannel>): Promise<void> {
-  const arn = process.env.YOUTUBE_CONNECTIONS_SECRET_ARN;
-  if (!arn) throw new YouTubeNotConfigured();
-  await sm.send(new PutSecretValueCommand({ SecretId: arn, SecretString: JSON.stringify({ channels }) }));
-}
-
-/** What the API may show about a channel: never the token. */
-export function publicChannel(c: StoredChannel) {
-  return { channelId: c.channelId, title: c.title, thumbnailUrl: c.thumbnailUrl, connectedAt: c.connectedAt };
 }
