@@ -232,7 +232,7 @@ export async function runAgentTurn(params: RunTurnParams): Promise<void> {
     let runbook: ResolvedRunbook | undefined;
     if (BUCKET_NAME) {
       try {
-        runbook = await resolveRunbook(BUCKET_NAME, "cut", { category: project.facts.category ?? null, assetId: project.facts.assetId });
+        runbook = await resolveRunbook(BUCKET_NAME, "cut", { category: project.facts.category ?? null, assetId: project.facts.assetId, seriesId: project.facts.seriesId ?? null });
       } catch (err) {
         console.warn("[IQAgent] Could not resolve the runbook:", err);
       }

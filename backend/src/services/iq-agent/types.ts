@@ -517,6 +517,8 @@ export interface VideoFacts {
   /** What the producer told us about the show (series, season, episode, year…). */
   showInfo?: Record<string, unknown>;
   category?: string;
+  /** The series' first title when this is an episode of a series (its runbook applies). */
+  seriesId?: string;
   /** A Story Map has been built for this title (storymaps/{assetId}.json). */
   storyMapReady?: boolean;
   /** Camera cuts have been detected (shots/{assetId}.json). */

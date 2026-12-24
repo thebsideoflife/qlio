@@ -133,7 +133,14 @@ export type CaptionedVideoProps = {
   sourceAspect?: number;
   /** Source video frame rate. When set, calculateMetadata uses it as composition fps. */
   sourceFps?: number;
+  /** A clip played before the part (the cut's intro), letterboxed to fit the frame. */
+  intro?: { url: string; durationSec: number } | null;
 };
+
+/** Frames the intro clip takes at this fps (0 without one). */
+export function introFrames(intro: CaptionedVideoProps["intro"], fps: number): number {
+  return intro?.url && intro.durationSec > 0 ? Math.max(1, Math.round(intro.durationSec * fps)) : 0;
+}
 
 // Snap positions for caption placement
 export const SNAP_POSITIONS = [

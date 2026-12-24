@@ -1,4 +1,6 @@
 import { YouTubePublishButton } from "./YouTubePublishDialog";
+import { IntroClipControl } from "./IntroClipControl";
+import { firstSegmentIdOf, introForSegment } from "@/lib/introClip";
 import {
   useState,
   useEffect,
@@ -212,6 +214,8 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
   const transcriptionVersion = useSelector(
     (state: RootState) => state.editor.transcriptionVersion,
   );
+  const introClip = useSelector((state: RootState) => state.editor.introClip);
+  const introFirstSegmentId = useMemo(() => firstSegmentIdOf(segments), [segments]);
   const lastSegmentRenders = useSelector(
     (state: RootState) => state.editor.lastSegmentRenders,
   );
@@ -669,6 +673,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
               captionSettings,
               globalFraming,
               transcriptionVersion,
+              introForSegment(introClip, segment.id, introFirstSegmentId),
             ),
           );
         })) {
@@ -727,6 +732,8 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
     },
     [
       projectId,
+      introClip,
+      introFirstSegmentId,
       projectTitle,
       selectedSegmentIds,
       segments,
@@ -791,11 +798,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
     const cached = cachedRenderMap.get(s.id);
     if (!cached?.url) return false;
     const hash = computeSegmentRenderFingerprint(
-      s,
-      captionSettings,
-      globalFraming,
-      transcriptionVersion,
-    );
+              s,
+              captionSettings,
+              globalFraming,
+              transcriptionVersion,
+              introForSegment(introClip, s.id, introFirstSegmentId),
+            );
     return !isSegmentRenderStale(cached, hash);
   });
   const selectedSegments = segments.filter((segment) => selectedSegmentIds.has(segment.id));
@@ -804,11 +812,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
     return !!cached?.url && isSegmentRenderStale(
       cached,
       computeSegmentRenderFingerprint(
-        segment,
-        captionSettings,
-        globalFraming,
-        transcriptionVersion,
-      ),
+              segment,
+              captionSettings,
+              globalFraming,
+              transcriptionVersion,
+              introForSegment(introClip, segment.id, introFirstSegmentId),
+            ),
     );
   }).length;
   const selectedUnrenderedCount = selectedSegments.filter(
@@ -1088,11 +1097,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
               );
               return !!segment && selectedSegmentIds.has(item.segmentId) &&
                 item.contentHash === computeSegmentRenderFingerprint(
-                  segment,
-                  captionSettings,
-                  globalFraming,
-                  transcriptionVersion,
-                );
+              segment,
+              captionSettings,
+              globalFraming,
+              transcriptionVersion,
+              introForSegment(introClip, segment.id, introFirstSegmentId),
+            );
             });
           if (
             jobId &&
@@ -1131,7 +1141,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
       cancelled = true;
       if (timeoutId) clearTimeout(timeoutId);
     };
-  }, [pollingJobId, dispatch]);
+  }, [pollingJobId, dispatch, introClip, introFirstSegmentId]);
 
   useEffect(() => {
     return () => {
@@ -1391,11 +1401,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
       const cached = cachedRenderMap.get(seg.id);
       const isSelected = selectedSegmentIds.has(seg.id);
       const contentHash = computeSegmentRenderFingerprint(
-        seg,
-        captionSettings,
-        globalFraming,
-        transcriptionVersion,
-      );
+              seg,
+              captionSettings,
+              globalFraming,
+              transcriptionVersion,
+              introForSegment(introClip, seg.id, introFirstSegmentId),
+            );
       const isStale = isSegmentRenderStale(cached, contentHash);
 
       let renderStatus: "pending" | "rendering" | "completed" | "failed" =
@@ -1430,6 +1441,8 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
     });
   }, [
     segments,
+    introClip,
+    introFirstSegmentId,
     segmentDownloads,
     cachedRenderMap,
     selectedSegmentIds,
@@ -1467,6 +1480,8 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
           Choose scenes and export settings, then render your microseries.
         </p>
       </header>
+
+      <IntroClipControl projectId={projectId} disabled={isProcessing || agentRunning} />
 
       {clientOutdated && (
         <div className="shrink-0 flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">

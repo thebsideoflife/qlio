@@ -17,6 +17,7 @@ import {
   type CaptionSettingsPatch,
 } from "../utils/caption-settings";
 import { v4 as uuidv4 } from "uuid";
+import { firstSegmentIdOf, introForSegment, parseIntroClip } from "../utils/introClip";
 import {
   computeSegmentRenderFingerprint,
   RENDER_PIPELINE_VERSION,
@@ -239,6 +240,10 @@ export const handler: APIGatewayProxyHandler = async (event) => {
   const globalFraming: GlobalFramingSettings =
     body.globalFraming || project.globalFraming || DEFAULT_GLOBAL_FRAMING;
 
+  // The cut's intro clip, and which part counts as the first (before any filtering)
+  const introClip = parseIntroClip(project.introClip, projectId);
+  const introFirstSegmentId = firstSegmentIdOf(segments);
+
   // Filter to specific segments if segmentIds provided
   if (body.segmentIds && body.segmentIds.length > 0) {
     const requestedIds = new Set(body.segmentIds);
@@ -281,6 +286,8 @@ export const handler: APIGatewayProxyHandler = async (event) => {
             captionSettings,
             globalFraming,
             transcriptionVersion,
+            RENDER_PIPELINE_VERSION,
+            introForSegment(introClip, segment.id, introFirstSegmentId),
           ),
       );
   const reused = (
@@ -403,6 +410,8 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     segments,
     captionSettings,
     globalFraming,
+    introClip,
+    introFirstSegmentId,
     // Reused scenes are done already; the rest wait for cutSegments to
     // replace their placeholder with a Remotion render ID.
     segmentRenders: segments.map((segment) => {

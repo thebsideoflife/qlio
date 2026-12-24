@@ -1,3 +1,4 @@
+import type { IntroClip } from "@/lib/introClip";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type {
   CaptionSettings,
@@ -78,6 +79,8 @@ interface EditorState {
   captionSettings: CaptionSettings;
   originalLanguage: string | null;
   transcriptionVersion: string | null;
+  /** The clip played before the cut's parts; saved straight to the project, not by autosave. */
+  introClip: IntroClip | null;
   transcriptionStatus: "pending" | "ready" | "failed" | null;
   translations: Record<string, string>;
   // Framing state
@@ -175,6 +178,7 @@ const initialState: EditorState = {
   captionSettings: DEFAULT_CAPTION_SETTINGS,
   originalLanguage: null,
   transcriptionVersion: null,
+  introClip: null,
   transcriptionStatus: null,
   translations: {},
   // Framing state
@@ -468,6 +472,10 @@ export const editorSlice = createSlice({
       if (action.payload.assetId !== undefined) {
         state.assetId = action.payload.assetId;
       }
+    },
+    // Saved immediately through the intro-clip API, not the autosave, so no markEdited.
+    setIntroClip: (state, action: PayloadAction<IntroClip | null>) => {
+      state.introClip = action.payload;
     },
     // Saved immediately via saveProjectTitle, not the autosave, so no markEdited.
     updateProjectTitle: (state, action: PayloadAction<string>) => {
@@ -1386,6 +1394,7 @@ export const {
   setSegments,
   setProjectMetadata,
   updateProjectTitle,
+  setIntroClip,
   selectSegment,
   updateSegmentTitle,
   updateSegmentTime,

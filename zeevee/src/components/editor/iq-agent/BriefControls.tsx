@@ -87,8 +87,12 @@ export function BriefControls({ disabled, savedInputs, ctx, onPlatformChange, on
 
   const map = ctx.story?.status === "ready" ? ctx.story.map : null;
   const levels = ctx.runbook?.settings.keepLevels?.length ? ctx.runbook.settings.keepLevels : FALLBACK_LEVELS;
-  const suggestedLevel = map?.keepLevel?.level ?? (ctx.kind ? ctx.runbook?.settings.suggestedLevel?.[ctx.kind] : undefined) ?? 2;
-  const suggestedWhy = map?.keepLevel?.why ?? (ctx.kind ? `usual for a ${ctx.kind === "tv" ? "TV episode" : ctx.kind === "movie" ? "feature film" : ctx.kind}` : null);
+  // A series or title runbook that fixes the level wins over the Story Map's guess (as on the server)
+  const runbookLevel = typeof ctx.runbook?.settings.defaultLevel === "number" ? ctx.runbook.settings.defaultLevel : null;
+  const suggestedLevel = runbookLevel ?? map?.keepLevel?.level ?? (ctx.kind ? ctx.runbook?.settings.suggestedLevel?.[ctx.kind] : undefined) ?? 2;
+  const suggestedWhy = runbookLevel
+    ? "set by this title's runbook"
+    : map?.keepLevel?.why ?? (ctx.kind ? `usual for a ${ctx.kind === "tv" ? "TV episode" : ctx.kind === "movie" ? "feature film" : ctx.kind}` : null);
   const chosen = level ?? suggestedLevel;
   const current = levels.find((l) => l.level === chosen) ?? levels[1];
 
