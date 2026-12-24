@@ -1,3 +1,4 @@
+import { introForSegment } from "../utils/introClip";
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
@@ -150,6 +151,8 @@ async function persistRendersToProject(
     globalFraming?: { aspectRatio: string; enabled?: boolean; squareTop?: boolean };
     transcriptionVersion?: string;
     renderPipelineVersion?: number;
+    introClip?: import("../utils/introClip").IntroClip | null;
+    introFirstSegmentId?: string | null;
     createdAt?: string;
   },
 ): Promise<Map<string, RenderLocation>> {
@@ -195,6 +198,7 @@ async function persistRendersToProject(
               globalFraming,
               job.transcriptionVersion,
               job.renderPipelineVersion ?? 7,
+              introForSegment(job.introClip, seg.segmentId, job.introFirstSegmentId),
             )
           : undefined;
         const existing = renderMap.get(seg.segmentId);
@@ -328,6 +332,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
           job.globalFraming || { aspectRatio: "9:16" },
           job.transcriptionVersion,
           job.renderPipelineVersion ?? 7,
+          introForSegment(job.introClip, segmentId, job.introFirstSegmentId),
         )
       : undefined;
   };

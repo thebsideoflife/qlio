@@ -21,6 +21,7 @@ import {
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { renderMediaOnLambda } from "@remotion/lambda/client";
+import { introForSegment } from "../utils/introClip";
 import type { AwsRegion } from "@remotion/lambda";
 import { spawn } from "child_process";
 import { createWriteStream, promises as fs } from "fs";
@@ -339,6 +340,8 @@ export const handler: Handler<
     globalFraming,
     outputFormat,
     compositionId,
+    introClip,
+    introFirstSegmentId,
   } = job;
 
   if (!Array.isArray(jobSegments) || jobSegments.length === 0) {
@@ -510,6 +513,16 @@ export const handler: Handler<
       return event.worker ? [] : undefined;
     }
 
+    // The intro clip, once: a signed link Remotion can read for a week (renders retry)
+    let introUrl: string | null = null;
+    if (introClip?.key) {
+      introUrl = await getSignedUrl(
+        s3Client,
+        new GetObjectCommand({ Bucket: MEDIA_BUCKET, Key: introClip.key }),
+        { expiresIn: 604800 },
+      );
+    }
+
     // 4. Kick off Remotion renders per clip
     console.log(`Starting ${segments.length} Remotion renders`);
     const segmentRenders: SegmentRender[] = await Promise.all(
@@ -573,6 +586,10 @@ export const handler: Handler<
             globalFraming,
             sourceAspect,
             sourceFps,
+            ...(() => {
+              const intro = introForSegment(introClip, segment.id, introFirstSegmentId);
+              return intro && introUrl ? { intro: { url: introUrl, durationSec: intro.durationSec } } : {};
+            })(),
           },
           codec: outputFormat === "webm" ? "vp8" : "h264",
           outName,

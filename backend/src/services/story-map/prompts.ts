@@ -4,7 +4,7 @@
  */
 import { MOMENT_KINDS, UNIT_CONTRIBUTIONS, UNIT_FEELS, UNIT_ROLES } from "./types";
 
-export const STORY_MAP_PROMPT_VERSION = "story-map-1.3.0";
+export const STORY_MAP_PROMPT_VERSION = "story-map-1.4.0";
 
 const UNIT_DEFINITION = `## What a story unit is
 
@@ -46,6 +46,8 @@ For each unit give only its first and last sentence ids and a title: five words 
 
 Also give the big picture: a logline, the kind of video, its tone, the characters (as the dialogue names them), the storylines ("A" is the main one), and how it ends.
 
+Storylines: "A" is the main one. When the video is built from several self-contained cases (a repo show's jobs, a case-of-the-week, customers in a shop, makeovers, rescues), each case is its own storyline (A, B, C… in the order they first appear), and the recurring cast's own thread between cases (their banter, their relationship, their running joke) is one more storyline. Each storyline's summary names who it is about.
+
 Judge how much padding the video has, as keepLevel (1–5): how much a viewer would lose if it were re-cut as a microseries. 1: tightly written, almost nothing can go (most classic TV drama, auteur films). 2: slow entrances, walks and transitions can go (classic features, procedurals). 3: whole side plots could go (serial soaps, ensemble dramas). 4: lots of repetition and filler (most reality TV). 5: built to fill airtime, only the main arc matters. Judge this video, not its genre.
 
 Mark the structure, by the sentence where each part starts:
@@ -63,7 +65,7 @@ ${UNIT_DEFINITION}
 
 - summary: one or two sentences on what happens and why it matters to the story
 - who: the people in it; where: the place, if the dialogue makes it clear, else null
-- storyline: which storyline it advances, or null
+- storyline: which storyline it advances, by id. Null only for credits, recaps, previews and bumpers; travel or banter between cases belongs to the recurring cast's storyline
 - role: one of ${UNIT_ROLES.join(", ")}
 - standalone 1–5: 5 means a stranger would follow it and feel the payoff; 1 means it is meaningless out of context
 - strength 1–5: how compelling it is to watch. Be candid: a dull unit gets a low score; producers rely on the scores to choose.

@@ -3,7 +3,7 @@
  * edits). Blocking items stop a finish until fixed or explained with a
  * recorded decision; warnings are reported to the agent and the producer.
  */
-import type { CutSettings } from "../runbooks/types";
+import type { CutSettings, TitleGuide } from "../runbooks/types";
 import { isVerbatim, quotedText, quoteWords } from "../story-map/quotes";
 import type { StoryMap } from "../story-map/types";
 import { sceneWindows } from "./plan";
@@ -47,7 +47,7 @@ export function checkCut(
   segmentsIn: CheckSegment[],
   map: StoryMap,
   settings: CutSettings,
-  opts: { level: number; longestScene?: number | null; decisions: CutDecision[] },
+  opts: { level: number; longestScene?: number | null; decisions: CutDecision[]; guide?: TitleGuide | null },
 ): CutCheck {
   const segs = [...segmentsIn].sort((a, b) => a.startTime - b.startTime);
   const S = map.sentences;
@@ -92,7 +92,22 @@ export function checkCut(
     }
   });
 
-  // Breaks: Scenes 1–3 end unresolved; coverage for the rest
+  // The title guide: its cliffhanger lines are hooks; story points in the parts it drops may go
+  const guide = opts.guide ?? null;
+  for (const c of guide?.cliffhangers ?? []) {
+    const i = sIndex.get(c.sentence);
+    if (i !== undefined) cutBefore.add(i);
+  }
+  const unitIdx = new Map(map.units.map((u, i) => [u.id, i]));
+  const inDroppedPart = new Set<number>();
+  for (const p of guide?.parts ?? []) {
+    if (p.keep) continue;
+    const a = unitIdx.get(p.firstUnit);
+    const b = unitIdx.get(p.lastUnit);
+    if (a !== undefined && b !== undefined) for (let i = a; i <= b; i++) inDroppedPart.add(i);
+  }
+
+  // Breaks: Scenes 1–3 end unresolved (with a title guide, every scene); coverage for the rest
   let onHook = 0;
   let unresolved = 0;
   for (let i = 0; i < segs.length - 1; i++) {
@@ -103,7 +118,9 @@ export function checkCut(
     else if (lastIdx >= 0 && nextIdx >= 0 && unitOf[lastIdx] !== unitOf[nextIdx] && map.units[unitOf[lastIdx]].endsOn === "unresolved") ends = "unresolved";
     if (ends === "hook") onHook++;
     if (ends !== "other") unresolved++;
-    if (i < windows.opening.length && ends === "other" && !has("opening_exception", segs[i].id)) {
+    if (guide && ends !== "hook" && !has("opening_exception", segs[i].id)) {
+      warnings.push(`${label(i)} doesn't end right before an answer. The title runbook wants every part to end on a cliffhanger: move its end to just before one, or record why none exists there.`);
+    } else if (i < windows.opening.length && ends === "other" && !has("opening_exception", segs[i].id)) {
       warnings.push(`${label(i)} is an opening scene but doesn't end on unresolved tension. End it right before an answer, or record why no cliffhanger exists there.`);
     }
   }
@@ -132,6 +149,7 @@ export function checkCut(
     const s = S[sIndex.get(m.sentence)!];
     const inCut = segs.some((g) => s.start >= g.startTime - 0.08 && s.end <= g.endTime + 0.08);
     if (inCut) spKept++;
+    else if (inDroppedPart.has(unitOf[sIndex.get(m.sentence)!])) continue; // went with a part the title runbook drops
     else if (!has("drop_story_point", m.sentence)) {
       blocking.push(`Story point ${m.sentence} at ${fmt(s.start)} ("${m.why}") is not in the cut. Keep it, or record_decision drop_story_point with the reason nothing later depends on it.`);
     }
@@ -153,7 +171,10 @@ export function checkCut(
   const lvl = settings.keepLevels.find((l) => l.level === opts.level) ?? settings.keepLevels[0];
   const kept = segs.reduce((s, g) => s + Math.max(0, g.endTime - g.startTime), 0);
   const retained = map.duration > 0 ? kept / map.duration : 0;
-  if ((retained < lvl.min - 0.03 || retained > lvl.max + 0.03) && segs.length && !has("keep_level", null)) {
+  // A title runbook may come in short (it drops whole parts); only running long blocks
+  const tooShort = retained < lvl.min - 0.03 && !guide;
+  if (guide && retained < lvl.min - 0.03 && segs.length) warnings.push(`The cut keeps ${Math.round(retained * 100)}%, under ${lvl.name}'s ${Math.round(lvl.min * 100)}%, because the title runbook drops whole parts. That's fine if every part still ends on a cliffhanger.`);
+  if ((tooShort || retained > lvl.max + 0.03) && segs.length && !has("keep_level", null)) {
     blocking.push(`The cut keeps ${Math.round(retained * 100)}% of the title; ${lvl.name} keeps ${Math.round(lvl.min * 100)}–${Math.round(lvl.max * 100)}%. Adjust it, or record_decision keep_level explaining the difference.`);
   }
 

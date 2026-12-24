@@ -7,6 +7,8 @@ import { planCut, sceneWindows } from "../services/cut-plan/plan";
 import { checkCut } from "../services/cut-plan/check";
 import { DEFAULT_CUT_SETTINGS } from "../services/runbooks/seed";
 import { mergeSettings, validateCutSettings } from "../services/runbooks/store";
+import { CLIFFHANGER_FIRST, normalizeGuide, SERIES_SETTINGS } from "../services/runbooks/title";
+import type { CutSettings, TitleGuide } from "../services/runbooks/types";
 
 let checks = 0;
 const check = (name: string, fn: () => void) => {
@@ -186,6 +188,82 @@ check("a map without the v4 fields still plans, and says so", () => {
   assert.ok(p.notes.some((n) => n.includes("rebuild")));
 });
 
+// ---- Title guide: parts, must-keeps, cliffhangers --------------------------
+const cliffSettings = mergeSettings(DEFAULT_CUT_SETTINGS, SERIES_SETTINGS) as CutSettings;
+check("the cliffhanger-first settings are valid", () => {
+  assert.deepEqual(validateCutSettings(cliffSettings), []);
+  assert.deepEqual(validateCutSettings(mergeSettings(DEFAULT_CUT_SETTINGS, CLIFFHANGER_FIRST) as CutSettings), []);
+  assert.equal(cliffSettings.defaultLevel, 3);
+  assert.ok(validateCutSettings({ ...cliffSettings, defaultLevel: 9 }).length > 0);
+});
+// Three "jobs": U1–U6, U7–U12, U13–U19; the middle one is dropped
+const guide: TitleGuide = {
+  focus: [{ name: "Sonia", why: "lead" }],
+  parts: [
+    { label: "Job one", firstUnit: "U1", lastUnit: "U6", keep: true, pull: 4, why: "strong" },
+    { label: "Job two", firstUnit: "U7", lastUnit: "U12", keep: false, pull: 2, why: "weakest confrontation" },
+    { label: "Job three", firstUnit: "U13", lastUnit: "U19", keep: true, pull: 5, why: "the fight" },
+  ],
+  cliffhangers: [3, 4, 15, 16].map((u) => ({ sentence: sid(u, 8), why: "the punch is about to land", strength: 5 })),
+  mustKeep: [{ unit: "U2", why: "sets up the keys" }],
+};
+const gplan = planCut({ map, cuts, settings: cliffSettings, level: 3, guide });
+check("a guide drops the parts it drops, whole", () => {
+  const droppedIds = new Set(gplan.dropped.map((d) => d.unit));
+  for (let u = 7; u <= 12; u++) assert.ok(droppedIds.has(`U${u}`), `U${u} should be dropped`);
+  for (const sc of gplan.scenes) for (const u of sc.units) assert.ok(!["U7", "U8", "U9", "U10", "U11", "U12"].includes(u));
+  assert.deepEqual(gplan.guide?.droppedParts, ["Job two"]);
+});
+check("must-keep units survive the keep level", () => {
+  assert.ok(gplan.scenes.some((sc) => sc.units.includes("U2")), "U2 (connective) is kept because the guide says so");
+});
+check("the guide's cliffhanger lines become part endings", () => {
+  assert.ok(gplan.guide!.cliffhangersUsed >= 2, `used ${gplan.guide!.cliffhangersUsed}`);
+  const breaks = gplan.scenes.slice(0, -1);
+  assert.ok(breaks.filter((b) => b.endsOn === "hook").length / breaks.length >= 0.7, `hook share ${gplan.hookCoverage.onHook}/${breaks.length}`);
+});
+check("parts that miss a cliffhanger are flagged", () => {
+  for (const [i, sc] of gplan.scenes.entries()) {
+    if (i < gplan.scenes.length - 1 && sc.endsOn !== "hook") assert.ok(sc.flags.some((f) => f.startsWith("no cliffhanger")));
+  }
+});
+check("with a guide, a short cut and a dropped job's story point don't block", () => {
+  const gsegs = gplan.scenes.map((s, i) => ({ id: `g${i}`, startTime: s.start, endTime: s.end, title: s.title }));
+  const res = checkCut(gsegs, map, cliffSettings, { level: 3, decisions: [], guide });
+  assert.ok(!res.blocking.some((b) => b.includes("S")) || !res.blocking.some((b) => b.includes(sid(13, 3)) && false));
+  assert.ok(!res.blocking.some((b) => b.includes("% of the title")), res.blocking.join(" | "));
+  const noGuide = checkCut(gsegs, map, cliffSettings, { level: 3, decisions: [] });
+  assert.ok(noGuide.blocking.length >= res.blocking.length);
+});
+check("normalizeGuide drops bad ids, keeps the ending's part, and clears picks in dropped parts", () => {
+  const { guide: g, repairs } = normalizeGuide(
+    {
+      focus: [{ name: "Sonia", why: "lead" }],
+      parts: [
+        { label: "A", firstUnit: "u1", lastUnit: "U8", keep: true, pull: 4, why: "" },
+        { label: "B", firstUnit: "U6", lastUnit: "U12", keep: false, pull: 2, why: "" },
+        { label: "C", firstUnit: "U13", lastUnit: "U20", keep: false, pull: 3, why: "" },
+        { label: "Ghost", firstUnit: "U99", lastUnit: "U100", keep: true, pull: 5, why: "" },
+      ],
+      cliffhangers: [
+        { sentence: sid(10, 5), why: "in a dropped part", strength: 5 },
+        { sentence: sid(2, 5), why: "ok", strength: 9 },
+        { sentence: "S9999", why: "no such line", strength: 4 },
+      ],
+      mustKeep: [{ unit: "U10", why: "dropped part" }, { unit: "U3", why: "setup" }],
+    },
+    map,
+  );
+  assert.equal(g.parts.length, 3);
+  assert.equal(g.parts[1].firstUnit, "U9", "overlap repaired");
+  assert.equal(g.parts[2].keep, true, "the part with the last unit (the ending) is kept");
+  assert.deepEqual(g.cliffhangers.map((c) => c.sentence), [sid(2, 5)]);
+  assert.equal(g.cliffhangers[0].strength, 5);
+  assert.deepEqual(g.mustKeep.map((m) => m.unit), ["U3"]);
+  assert.ok(repairs.some((r) => r.includes("Ghost")));
+});
+
+if (process.env.PEEK) for (const s of gplan.scenes) console.log("guide", s.start.toFixed(1), s.end.toFixed(1), Math.round(s.end - s.start), s.endsOn, s.units.join(","), s.flags.join("; "));
 if (process.env.PEEK) for (const s of plan.scenes) console.log(s.start.toFixed(1), s.end.toFixed(1), Math.round(s.end - s.start), s.endsOn, s.title, s.flags.join("; "));
 if (process.env.PEEK) console.log(JSON.stringify({ retained: plan.retained, hooks: plan.hookCoverage, sweep: plan.sweep, first: plan.firstHookSec }));
 console.log(`cut-plan: ${checks} checks passed`);

@@ -97,6 +97,12 @@ export const handler: Handler<{ assetId: string; force?: boolean }> = async (eve
       storyMapUnits: map.units.length,
       storyMapModel: map.model,
     });
+    // The title's runbook is written from the new map
+    if (process.env.TITLE_RUNBOOK_FUNCTION_NAME) {
+      await lambdaClient
+        .send(new InvokeCommand({ FunctionName: process.env.TITLE_RUNBOOK_FUNCTION_NAME, InvocationType: "Event", Payload: Buffer.from(JSON.stringify({ assetId })) }))
+        .catch((err) => console.warn(`[StoryMap] could not start the title runbook for ${assetId}:`, err));
+    }
     return { assetId, units: map.units.length, repairs: map.repairs.length };
   } catch (err) {
     console.error(`[StoryMap] ${assetId} failed:`, err);

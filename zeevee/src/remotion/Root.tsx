@@ -5,7 +5,7 @@ import {
 } from "remotion";
 import { CaptionedVideo } from "./CaptionedVideo";
 import type { CaptionedVideoProps } from "./types";
-import { DEFAULT_CAPTION_SETTINGS, DEFAULT_GLOBAL_FRAMING } from "./types";
+import { DEFAULT_CAPTION_SETTINGS, DEFAULT_GLOBAL_FRAMING, introFrames } from "./types";
 import { DEFAULT_SOURCE_ASPECT } from "../lib/zoomMath";
 import { canonicalizeFps, probeSourceFps } from "../lib/sourceFps";
 import { segmentFrameBounds } from "./segmentFrameBounds";
@@ -32,6 +32,7 @@ const calculateMetadata: CalculateMetadataFunction<
 
   const durationInFrames = Math.max(
     1,
+    introFrames(props.intro, fps) +
     (props.segments ?? []).reduce(
       (sum, seg) =>
         sum +

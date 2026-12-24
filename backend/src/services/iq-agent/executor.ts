@@ -135,6 +135,8 @@ function coverageFor(ctx: ExecContext): CoverageInput | undefined {
 export function keepLevelFor(ctx: Pick<ExecContext, "brief" | "storyMap" | "runbook" | "facts">): number {
   const asked = ctx.brief?.keepLevel;
   if (typeof asked === "number" && asked >= 1 && asked <= 5) return asked;
+  // A series or title runbook that fixes the level wins over the Story Map's guess
+  if (ctx.runbook?.settings.defaultLevel) return ctx.runbook.settings.defaultLevel;
   if (ctx.storyMap?.keepLevel?.level) return ctx.storyMap.keepLevel.level;
   const byKind = ctx.runbook?.settings.suggestedLevel ?? {};
   return byKind[ctx.facts.category ?? "other"] ?? byKind.other ?? 2;
@@ -151,6 +153,7 @@ export function runbookLedgerInput(ctx: ExecContext): RunbookLedgerInput | null 
     level: keepLevelFor(ctx),
     longestScene: ctx.brief.maxSegmentDuration ?? null,
     decisions: ctx.decisions ?? [],
+    guide: ctx.runbook.guide ?? null,
   });
   return { blocking: res.blocking, warnings: res.warnings, summary: res.summary, followed };
 }
@@ -622,6 +625,7 @@ function execPlanCut(ctx: ExecContext): ExecOutcome {
     settings: ctx.runbook.settings,
     level,
     longestScene: ctx.brief.maxSegmentDuration ?? null,
+    guide: ctx.runbook.guide ?? null,
   });
   if (plan.scenes.length === 0) {
     return { result: toolError("empty_plan", `The planner produced no scenes. ${plan.notes.join(" ")}`, "Build the cut with edit_segments instead.") };

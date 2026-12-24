@@ -19,8 +19,10 @@ resource "aws_lambda_function" "runbooks" {
 
   environment {
     variables = {
-      BUCKET_NAME             = aws_s3_bucket.media.id
-      API_PASSWORD_SECRET_ARN = aws_secretsmanager_secret.api_password.arn
+      BUCKET_NAME                 = aws_s3_bucket.media.id
+      API_PASSWORD_SECRET_ARN     = aws_secretsmanager_secret.api_password.arn
+      ASSETS_TABLE                = aws_dynamodb_table.assets.name
+      TITLE_RUNBOOK_FUNCTION_NAME = "${var.project_name}-build-title-runbook"
     }
   }
 }
@@ -41,9 +43,45 @@ resource "aws_lambda_permission" "runbooks_api" {
 }
 
 resource "aws_apigatewayv2_route" "runbooks" {
-  for_each = toset(["GET /runbooks", "POST /runbooks", "GET /runbooks/resolve", "GET /runbooks/{id}", "POST /runbooks/{id}"])
+  for_each = toset(["GET /runbooks", "POST /runbooks", "GET /runbooks/resolve", "GET /runbooks/{id}", "POST /runbooks/{id}", "POST /assets/{assetId}/title-runbook"])
 
   api_id    = aws_apigatewayv2_api.main.id
   route_key = each.value
   target    = "integrations/${aws_apigatewayv2_integration.runbooks.id}"
+}
+
+# --- Title runbooks: one read of each title's script after its Story Map ----
+# Writes the runbook for that title (and its series' runbook from the first
+# episode): who it's about, which parts to keep, where each part should end
+# on a cliffhanger. One at a time: runbooks share one index file.
+data "archive_file" "build_title_runbook_zip" {
+  type        = "zip"
+  source_file = "../backend/dist/buildTitleRunbook.js"
+  output_path = "${path.module}/zips/buildTitleRunbook.zip"
+}
+
+resource "aws_lambda_function" "build_title_runbook" {
+  filename                       = data.archive_file.build_title_runbook_zip.output_path
+  function_name                  = "${var.project_name}-build-title-runbook"
+  role                           = aws_iam_role.lambda_role.arn
+  handler                        = "buildTitleRunbook.handler"
+  runtime                        = "nodejs20.x"
+  source_code_hash               = data.archive_file.build_title_runbook_zip.output_base64sha256
+  timeout                        = 900
+  memory_size                    = 512
+  reserved_concurrent_executions = 1
+
+  environment {
+    variables = merge(local.sporelabs_env, {
+      TABLE_NAME  = aws_dynamodb_table.assets.name
+      BUCKET_NAME = aws_s3_bucket.media.id
+    })
+  }
+}
+
+# A failed read is recorded on the title, not retried; starts that find it busy wait their turn
+resource "aws_lambda_function_event_invoke_config" "build_title_runbook" {
+  function_name                = aws_lambda_function.build_title_runbook.function_name
+  maximum_retry_attempts       = 0
+  maximum_event_age_in_seconds = 21600
 }

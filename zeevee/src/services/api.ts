@@ -1,3 +1,4 @@
+import type { IntroClip } from "@/lib/introClip";
 import axios from "axios";
 import type { ShowInfo } from "@/lib/showInfo";
 import type { WordEdit } from "@/remotion/captionGrouping";
@@ -1086,7 +1087,19 @@ export const startEval = async (opts: { rubric: boolean }): Promise<string> => {
 // Runbooks: the method each job follows, stored as versioned data
 // ============================================================================
 
-export type RunbookScope = { kind: "global" } | { kind: "category"; value: string } | { kind: "asset"; value: string };
+export type RunbookScope =
+  | { kind: "global" }
+  | { kind: "category"; value: string }
+  | { kind: "series"; value: string }
+  | { kind: "asset"; value: string };
+
+/** A title runbook's read of one title, which the cut planner follows. */
+export interface TitleGuide {
+  focus: Array<{ name: string; why: string }>;
+  parts: Array<{ label: string; firstUnit: string; lastUnit: string; keep: boolean; pull: number; why: string }>;
+  cliffhangers: Array<{ sentence: string; why: string; strength: number; text?: string; time?: number }>;
+  mustKeep: Array<{ unit: string; why: string }>;
+}
 
 export interface KeepLevel {
   level: number;
@@ -1123,6 +1136,8 @@ export interface RunbookVersion {
   note: string;
   body: string;
   settings: Partial<CutSettings>;
+  guide?: TitleGuide | null;
+  generated?: { model: string; promptVersion: string; storyMapCreatedAt: string } | null;
 }
 
 export interface ResolvedRunbook {
@@ -1170,9 +1185,47 @@ export const resolveRunbook = async (target: { category?: string | null; assetId
   return response.data;
 };
 
+/** Rewrites one title's runbook (and its series runbook, if missing) from its Story Map, in the background. */
+export const rewriteTitleRunbook = async (assetId: string): Promise<void> => {
+  await axios.post(`${API_URL}/assets/${assetId}/title-runbook`, {}, { headers: getAuthHeaders() });
+};
+
 /** Why a runbook request failed, in the server's words when it gave them. */
 export function runbookError(err: unknown): string {
   const data = (err as { response?: { data?: { error?: string; details?: string[] } } })?.response?.data;
   if (data?.error) return data.details?.length ? `${data.error}: ${data.details.join("; ")}` : data.error;
   return err instanceof Error ? err.message : "Something went wrong.";
 }
+
+// --- Intro clip: a video played before the cut's parts ---
+
+/** Uploads the file and sets it as the cut's intro clip. */
+export const uploadIntroClip = async (
+  projectId: string,
+  file: File,
+  input: { durationSec: number; placement: IntroClip["placement"] },
+  onProgress?: (share: number) => void,
+): Promise<IntroClip> => {
+  const { data } = await axios.post(
+    `${API_URL}/projects/${projectId}/intro-clip/upload`,
+    { fileName: file.name, contentType: file.type },
+    { headers: getAuthHeaders() },
+  );
+  await axios.put(data.uploadUrl, file, {
+    headers: { "Content-Type": file.type },
+    onUploadProgress: (e) => e.total && onProgress?.(e.loaded / e.total),
+  });
+  return setIntroClipOn(projectId, { key: data.key, name: file.name, ...input });
+};
+
+export const setIntroClipOn = async (
+  projectId: string,
+  clip: { key: string; name: string; durationSec: number; placement: IntroClip["placement"] },
+): Promise<IntroClip> => {
+  const response = await axios.put(`${API_URL}/projects/${projectId}/intro-clip`, clip, { headers: getAuthHeaders() });
+  return response.data.introClip;
+};
+
+export const removeIntroClip = async (projectId: string): Promise<void> => {
+  await axios.delete(`${API_URL}/projects/${projectId}/intro-clip`, { headers: getAuthHeaders() });
+};
