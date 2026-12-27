@@ -253,6 +253,12 @@ check("a dense cliffhanger list doesn't freeze the keep level", () => {
   const p2 = planCut({ map, cuts, settings: cliffSettings, level: 3, guide: dense });
   assert.ok(p2.retained <= 0.72, `kept ${Math.round(p2.retained * 100)}% at Condense`);
 });
+check("an all-core title still reaches its keep range", () => {
+  const allCore = { ...map, units: map.units.map((u) => ({ ...u, contribution: "core" as const })) };
+  const p2 = planCut({ map: allCore, cuts, settings: cliffSettings, level: 3, longestScene: 150 });
+  assert.ok(p2.retained <= 0.72, `kept ${Math.round(p2.retained * 100)}%`);
+  assert.ok(p2.scenes.length > 0);
+});
 check("the edit tool rejects a part past the hard limit", () => {
   const out = applyEdits([], [{ op: "add", start: 10, end: 200, title: "too long" }], 1000, { hardMax: 160 });
   assert.equal(out.rejected.length, 1);

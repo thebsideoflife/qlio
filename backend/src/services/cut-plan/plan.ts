@@ -285,6 +285,25 @@ export function planCut(input: PlanInput): CutPlan {
       }
     }
   }
+  // Last resort, when the whole title reads as core (reality shows often do): the weakest core units go,
+  // never story points, must-keeps, strong cliffhangers or the ending
+  if (kept / duration > lvl.max && lvl.level > 1) {
+    const endingUnit = map.ending?.sentence && sIndex.has(map.ending.sentence) ? unitOf[sIndex.get(map.ending.sentence)!] : map.units.length - 1;
+    const weakCore = map.units
+      .map((u, i) => ({ u, i }))
+      .filter(({ u, i }) => keep[i] && contributionOf(u) === "core" && !unitHasStoryPoint[i] && !mustKeep.has(i) && (cliffUnit.get(i) ?? 0) < 4 && i !== endingUnit)
+      .sort((a, b) => a.u.strength - b.u.strength || (cliffUnit.get(a.i) ?? 0) - (cliffUnit.get(b.i) ?? 0) || a.u.standalone - b.u.standalone);
+    let n = 0;
+    for (const { u, i } of weakCore) {
+      if (kept / duration <= aimShare) break;
+      if (strands(i)) continue;
+      keep[i] = false;
+      kept -= unitSec(u);
+      n++;
+      dropped.push({ unit: u.id, title: u.title, seconds: Math.round(unitSec(u)), why: `the weakest core moments go to reach ${lvl.name} (strength ${u.strength})` });
+    }
+    if (n) notes.push(`Everything left was core story, so the ${n} weakest core moment${n === 1 ? "" : "s"} went to reach ${lvl.name}.`);
+  }
   if (kept / duration > lvl.max + 0.02 && lvl.level > 1) {
     notes.push(`Dropping everything the level allows still keeps ${Math.round((kept / duration) * 100)}%: the rest is core story. Reaching ${lvl.name} would mean cutting story points or core units.`);
   }
