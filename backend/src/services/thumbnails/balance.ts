@@ -45,20 +45,29 @@ export interface BalanceScene {
   candidates: BalanceCandidate[];
 }
 
+/** Faces first: one clear face with a readable emotion is what makes a thumbnail work in a feed. */
 export const WEIGHTS: Record<keyof CandidateScores, number> = {
-  face_emotion: 3,
+  face_emotion: 5,
   reads_small: 2,
   focal_point: 2,
-  character: 1,
-  title_tie: 2,
+  character: 2,
+  title_tie: 1,
   tone: 1,
   crop_16x9: 2,
   eye_contact: 1,
 };
-export const VARIETY_WEIGHT = 2;
+/** Variety still counts, but never enough to trade a close-up for a wide shot. */
+export const VARIETY_WEIGHT = 1;
 
-export function baseTotal(scores: CandidateScores): number {
-  let total = 0;
+/** Shot and source, in code: a close-up of a person beats a two-shot, which beats a wide shot or B-roll. */
+export function faceBonus(attrs?: Partial<CandidateAttributes> | null): number {
+  if (!attrs) return 0;
+  if (attrs.source === "other_material") return -6;
+  return attrs.shot === "close-up" ? 6 : attrs.shot === "two-shot" ? 2 : attrs.shot === "wide" ? -4 : 0;
+}
+
+export function baseTotal(scores: CandidateScores, attrs?: Partial<CandidateAttributes> | null): number {
+  let total = faceBonus(attrs);
   for (const key of Object.keys(WEIGHTS) as Array<keyof CandidateScores>) {
     total += WEIGHTS[key] * (Number(scores[key]) || 0);
   }
@@ -69,7 +78,7 @@ export function baseTotal(scores: CandidateScores): number {
 export function rankCandidates(candidates: BalanceCandidate[]): BalanceCandidate[] {
   return [...candidates].sort(
     (a, b) =>
-      baseTotal(b.scores) - baseTotal(a.scores) ||
+      baseTotal(b.scores, b.attrs) - baseTotal(a.scores, a.attrs) ||
       b.scores.face_emotion - a.scores.face_emotion ||
       b.scores.crop_16x9 - a.scores.crop_16x9 ||
       a.time - b.time,
@@ -199,13 +208,15 @@ export interface BalanceResult {
   swaps: Array<{ sceneNumber: number; reason: string }>;
 }
 
-/** Candidates the pass may use: rule 5 needs at least 3 on criterion 1. */
-function usable(scene: BalanceScene): number[] {
+/** Candidates the pass may use: rule 5 needs at least 3 on criterion 1; when the scene has a usable close-up or two-shot of a person, only those. */
+function usable(scene: BalanceScene, singlePresenter = false): number[] {
   const ok = scene.candidates
     .map((c, i) => ({ c, i }))
-    .filter(({ c }) => c.scores.face_emotion >= 3)
-    .map(({ i }) => i);
-  return ok.length ? ok : scene.candidates.length ? [0] : [];
+    .filter(({ c }) => c.scores.face_emotion >= 3);
+  // A single-presenter title needs its B-roll (presenter share 1 in 3), so faces-first doesn't apply
+  const faces = singlePresenter ? [] : ok.filter(({ c }) => c.attrs.source !== "other_material" && (c.attrs.shot === "close-up" || c.attrs.shot === "two-shot"));
+  const pick = (faces.length ? faces : ok).map(({ i }) => i);
+  return pick.length ? pick : scene.candidates.length ? [0] : [];
 }
 
 /**
@@ -214,6 +225,7 @@ function usable(scene: BalanceScene): number[] {
  * Never swaps to a candidate below 3 on criterion 1.
  */
 export function balanceSet(scenes: BalanceScene[], options: BalanceOptions = {}): BalanceResult {
+  const scoreOf = (c: BalanceCandidate) => (options.singlePresenter ? baseTotal(c.scores) : baseTotal(c.scores, c.attrs));
   const choice: number[] = scenes.map((s) => (s.candidates.length ? 0 : -1));
   const pick = () => choice.map((c, i) => (c >= 0 ? scenes[i].candidates[c] : null));
   let passes = 0;
@@ -224,9 +236,9 @@ export function balanceSet(scenes: BalanceScene[], options: BalanceOptions = {})
       const current = pick();
       let best = choice[i];
       let bestTotal = -Infinity;
-      for (const k of usable(scenes[i])) {
+      for (const k of usable(scenes[i], options.singlePresenter)) {
         const c = scenes[i].candidates[k];
-        const total = baseTotal(c.scores) + VARIETY_WEIGHT * varietyScore(c, i, current);
+        const total = scoreOf(c) + VARIETY_WEIGHT * varietyScore(c, i, current);
         if (total > bestTotal + 1e-9) {
           bestTotal = total;
           best = k;
@@ -255,15 +267,15 @@ export function balanceSet(scenes: BalanceScene[], options: BalanceOptions = {})
     const breaking = new Set(breaks.map((b) => b.sceneNumber));
     for (const { s, i } of scenesWith) {
       if (!breaking.has(s.sceneNumber)) continue;
-      const curTotal = baseTotal(s.candidates[choice[i]].scores);
-      for (const k of usable(s)) {
+      const curTotal = scoreOf(s.candidates[choice[i]]);
+      for (const k of usable(s, options.singlePresenter)) {
         if (k === choice[i]) continue;
         const before = choice[i];
         choice[i] = k;
         const after = capBreaks(sub, chosenNow(), options).length;
         choice[i] = before;
         if (after >= breaks.length) continue;
-        const loss = curTotal - baseTotal(s.candidates[k].scores);
+        const loss = curTotal - scoreOf(s.candidates[k]);
         if (!bestSwap || loss < bestSwap.loss) {
           bestSwap = { i, k, loss, reason: breaks.find((b) => b.sceneNumber === s.sceneNumber)!.detail };
         }
@@ -279,9 +291,9 @@ export function balanceSet(scenes: BalanceScene[], options: BalanceOptions = {})
   const runnerUp = scenes.map((s, i) => {
     let best = -1;
     let bestTotal = -Infinity;
-    for (const k of usable(s)) {
+    for (const k of usable(s, options.singlePresenter)) {
       if (k === choice[i]) continue;
-      const t = baseTotal(s.candidates[k].scores) + VARIETY_WEIGHT * varietyScore(s.candidates[k], i, final);
+      const t = scoreOf(s.candidates[k]) + VARIETY_WEIGHT * varietyScore(s.candidates[k], i, final);
       if (t > bestTotal) {
         bestTotal = t;
         best = k;

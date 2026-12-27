@@ -18,6 +18,7 @@ import {
   type SporeLabsContentPart,
 } from "../sporelabs";
 import {
+  activeArea,
   brightnessLift,
   candidateFps,
   crop16x9,
@@ -266,6 +267,7 @@ export function judgeCandidates(
       previewKey: previewKeys[i],
     });
   }
+  for (const e of eligible) e.total = baseTotal(e.scores, e.attrs);
   const ranked = rankCandidates(eligible) as StoredThumbnailCandidate[];
   return { ranked, rejected };
 }
@@ -448,9 +450,30 @@ export async function renderThumbnail(params: {
   const { source } = params;
   const frameWidth = Math.round((source.width * source.sar) / 2) * 2;
   const frameHeight = source.height;
-  const crop = crop16x9(frameWidth, frameHeight, params.face);
-  const cropFilter = `${SQUARE_PIXELS},crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`;
   const seek = ["-ss", params.time.toFixed(3), "-i", params.sourceUrl, "-frames:v", "1"];
+
+  // Black bars (a 4:3 show in a 16:9 file) are not picture: crop inside them
+  const whole = await execFileAsync(
+    FFMPEG_PATH,
+    ["-v", "error", ...seek, "-vf", `${SQUARE_PIXELS},scale=${ANALYSIS_W}:${ANALYSIS_H},format=gray`, "-f", "rawvideo", "pipe:1"],
+    { encoding: "buffer", timeout: 120_000, maxBuffer: 4 * 1024 * 1024 },
+  );
+  const area = activeArea({ width: ANALYSIS_W, height: ANALYSIS_H, data: new Uint8Array(whole.stdout) });
+  const ax = Math.round((area.x0 * frameWidth) / 2) * 2;
+  const ay = Math.round((area.y0 * frameHeight) / 2) * 2;
+  const aw = Math.round(((area.x1 - area.x0) * frameWidth) / 2) * 2;
+  const ah = Math.round(((area.y1 - area.y0) * frameHeight) / 2) * 2;
+  const face = params.face
+    ? {
+        ...params.face,
+        x: Math.min(1, Math.max(0, (params.face.x * frameWidth - ax) / aw)),
+        y: Math.min(1, Math.max(0, (params.face.y * frameHeight - ay) / ah)),
+        ...(params.face.h != null ? { h: Math.min(1, (params.face.h * frameHeight) / ah) } : {}),
+      }
+    : null;
+  const inner = crop16x9(aw, ah, face);
+  const crop = { ...inner, x: inner.x + ax, y: inner.y + ay };
+  const cropFilter = `${SQUARE_PIXELS},crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`;
 
   // Measure the crop for the brightness rule
   const { stdout } = await execFileAsync(

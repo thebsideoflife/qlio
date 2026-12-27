@@ -1424,13 +1424,15 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
       }
 
       const durationSec = Math.max(0, seg.endTime - seg.startTime);
+      // The intro clip is part of this part's file: say so, with the length the file will have
+      const intro = introForSegment(introClip, seg.id, introFirstSegmentId);
 
       return {
         id: seg.id,
         label: seg.title,
         index: index + 1,
         description: seg.description,
-        duration: formatSceneDuration(durationSec),
+        duration: intro ? `${formatSceneDuration(durationSec + intro.durationSec)} with intro` : formatSceneDuration(durationSec),
         isSelected,
         renderStatus,
         downloadUrl,

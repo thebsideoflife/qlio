@@ -80,7 +80,10 @@ export function checkCut(
     const w = i < windows.opening.length ? windows.opening[i] : windows.standard;
     const L = seg.endTime - seg.startTime;
     const overrun = i < windows.opening.length ? settings.openingHookOverrunSec : 0;
-    if ((L < w.min - 0.5 || L > w.max + overrun + 0.5) && !has("opening_exception", seg.id)) {
+    // The producer's longest part is a hard limit: no recorded decision excuses it
+    if (opts.longestScene && opts.longestScene > 0 && L > opts.longestScene + 10 + 0.5) {
+      blocking.push(`${label(i)} runs ${fmt(L)}, past the producer's longest part (${fmt(opts.longestScene)}, up to ${fmt(opts.longestScene + 10)}). Split it so each part ends right before an answer.`);
+    } else if ((L < w.min - 0.5 || L > w.max + overrun + 0.5) && !has("opening_exception", seg.id)) {
       warnings.push(`${label(i)} runs ${fmt(L)}, outside its ${fmt(w.min)}–${fmt(w.max)} window${i < windows.opening.length ? " (an opening scene)" : ""}.`);
     }
     const first = S.find((s) => s.start >= seg.startTime - 0.08);

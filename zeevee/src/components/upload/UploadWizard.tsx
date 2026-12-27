@@ -203,7 +203,7 @@ export function UploadWizard({ open, onOpenChange, initialCategory }: UploadWiza
 
   const renderStepContent = () => {
     return (
-      <div className="flex flex-col items-center justify-center h-full border-2 border-dashed rounded-xl p-10 mt-4 bg-muted/20 hover:bg-muted/40 transition-colors">
+      <div className="flex flex-col items-center justify-center min-h-[220px] border-2 border-dashed rounded-xl p-10 bg-muted/20 hover:bg-muted/40 transition-colors">
         <input
           type="file"
           id="video-upload"
@@ -267,7 +267,7 @@ export function UploadWizard({ open, onOpenChange, initialCategory }: UploadWiza
           </p>
         </DialogHeader>
 
-        <div className="py-4 min-h-[300px]">
+        <div className="py-2">
           {renderStepContent()}
           <div className="mt-5">
             <p className="text-xs font-semibold text-muted-foreground mb-2">Type</p>

@@ -77,7 +77,8 @@ export function applyEdits(
   current: AgentSegment[],
   ops: EditOp[],
   videoDuration: number,
-  bounds: { min?: number | null; max?: number | null } = {},
+  /** hardMax: the producer's longest part; an edit that would run past it is rejected, not noted. */
+  bounds: { min?: number | null; max?: number | null; hardMax?: number | null } = {},
 ): EditOutcome {
   const working = current.map((s) => ({ ...s }));
   const applied: AppliedOp[] = [];
@@ -232,6 +233,14 @@ export function applyEdits(
     if (!target.title) target.title = "Untitled moment";
 
     const duration = end - start;
+    if (bounds.hardMax != null && duration > bounds.hardMax + 0.25) {
+      rejected.push({
+        op,
+        ...(op === "update" && typeof raw.segmentId === "string" ? { segmentId: raw.segmentId } : {}),
+        reason: `It would run ${Math.round(duration)}s, past the producer's longest part (${Math.round(bounds.hardMax - 10)}s, up to ${Math.round(bounds.hardMax)}s with the runbook's allowance). Split it into two parts that each end before an answer, or keep it shorter.`,
+      });
+      continue;
+    }
     if (bounds.max != null && duration > bounds.max + 0.25) {
       notes.push(
         `Runs ${(duration - bounds.max).toFixed(1)}s over the ${bounds.max}s per-segment max — this is now a ledger violation.`,

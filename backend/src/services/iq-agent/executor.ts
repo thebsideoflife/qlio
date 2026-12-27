@@ -450,11 +450,14 @@ function execEdit(
     };
   }
 
-  // A microseries is held to the runbook's windows by its checks, not by rejecting edits
+  // A microseries is held to the runbook's windows by its checks, not by rejecting edits;
+  // the producer's longest part is the exception: a hard limit (plus the runbook's 10 s) for every format
   const microseries = ctx.brief?.format === "microseries";
+  const producerMax = typeof ctx.brief?.maxSegmentDuration === "number" && ctx.brief.maxSegmentDuration > 0 ? ctx.brief.maxSegmentDuration : null;
   const bounds = {
     min: microseries ? null : ctx.brief?.minSegmentDuration ?? null,
-    max: microseries ? null : ctx.brief?.maxSegmentDuration ?? null,
+    max: microseries ? null : producerMax,
+    hardMax: producerMax != null ? producerMax + 10 : null,
   };
 
   // Units and sentence ranges become exact times here, at sentence edges.

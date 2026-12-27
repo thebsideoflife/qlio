@@ -8,6 +8,8 @@ export const SCENE_SCORING_SYSTEM = `You choose the thumbnail for one scene of a
 
 PRIORITY (higher wins): 1 truth (a real frame from this scene), 2 safety, 3 legibility (one face, readable emotion, sharp, reads at 150 px wide), 4 the characters audiences care about most, 5 distinctiveness.
 
+FACES FIRST: the frame that wins is almost always one person's face, big in the frame, eyes visible, showing a clear emotion (anger, shock, disbelief, a smirk). A wide shot, a crowd, a car, the back of a head or a face behind sunglasses with no expression loses to any usable close-up. Be honest with shot: "close-up" only when the face fills a good part of the frame; a person seen head-to-waist with other things around them is a "two-shot" or "wide".
+
 FOR EACH CANDIDATE report:
 - usable: false if it breaks a rule below, with reject_reason.
 - face_count, eyes_open (false if closed or mid-blink), burned_text (any on-screen caption, subtitle, lower-third, credit, logo, watermark or channel bug).

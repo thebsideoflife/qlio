@@ -7,6 +7,7 @@ import { planCut, sceneWindows } from "../services/cut-plan/plan";
 import { checkCut } from "../services/cut-plan/check";
 import { DEFAULT_CUT_SETTINGS } from "../services/runbooks/seed";
 import { mergeSettings, validateCutSettings } from "../services/runbooks/store";
+import { applyEdits } from "../services/iq-agent/tools/edit";
 import { CLIFFHANGER_FIRST, normalizeGuide, SERIES_SETTINGS } from "../services/runbooks/title";
 import type { CutSettings, TitleGuide } from "../services/runbooks/types";
 
@@ -234,6 +235,30 @@ check("with a guide, a short cut and a dropped job's story point don't block", (
   assert.ok(!res.blocking.some((b) => b.includes("% of the title")), res.blocking.join(" | "));
   const noGuide = checkCut(gsegs, map, cliffSettings, { level: 3, decisions: [] });
   assert.ok(noGuide.blocking.length >= res.blocking.length);
+});
+check("the producer's longest part is a hard limit (+10 s), with or without a guide", () => {
+  for (const longest of [45, 60, 90]) {
+    for (const g of [null, guide]) {
+      const p2 = planCut({ map, cuts, settings: cliffSettings, level: 3, guide: g, longestScene: longest });
+      for (const sc of p2.scenes) assert.ok(sc.end - sc.start <= longest + 10.5, `${longest}s limit: a part ran ${(sc.end - sc.start).toFixed(1)}s`);
+    }
+  }
+});
+check("a dense cliffhanger list doesn't freeze the keep level", () => {
+  const dense: TitleGuide = {
+    ...guide,
+    parts: guide.parts.map((p) => ({ ...p, keep: true })),
+    cliffhangers: map.units.map((u) => ({ sentence: u.last === map.sentences[map.sentences.length - 1].id ? u.first : u.last, why: "x", strength: 2 })).filter((c) => c.sentence !== map.sentences[0].id),
+  };
+  const p2 = planCut({ map, cuts, settings: cliffSettings, level: 3, guide: dense });
+  assert.ok(p2.retained <= 0.72, `kept ${Math.round(p2.retained * 100)}% at Condense`);
+});
+check("the edit tool rejects a part past the hard limit", () => {
+  const out = applyEdits([], [{ op: "add", start: 10, end: 200, title: "too long" }], 1000, { hardMax: 160 });
+  assert.equal(out.rejected.length, 1);
+  assert.equal(out.segments.length, 0);
+  const ok = applyEdits([], [{ op: "add", start: 10, end: 150, title: "fine" }], 1000, { hardMax: 160 });
+  assert.equal(ok.rejected.length, 0);
 });
 check("normalizeGuide drops bad ids, keeps the ending's part, and clears picks in dropped parts", () => {
   const { guide: g, repairs } = normalizeGuide(
