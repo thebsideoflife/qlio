@@ -6,6 +6,7 @@
  */
 import {
   applyWordEdits,
+  captionTextFromWords,
   groupWordsIntoCaptions as groupCaptions,
   holdCaptions,
   type CaptionGroupingOptions,
@@ -384,9 +385,28 @@ export function captionsOverlappingRange(
   startTime: number,
   endTime: number,
 ): CaptionLine[] {
-  return captions.filter(
-    (c) => (c.speechEndTime ?? c.endTime) > startTime && c.startTime < endTime,
-  );
+  return captions
+    .filter((c) => (c.speechEndTime ?? c.endTime) > startTime && c.startTime < endTime)
+    .map((c) => trimCaptionBefore(c, startTime))
+    .filter((c) => c.text);
+}
+
+/**
+ * Same as the editor (`remotion/captionTiming.ts`): a line that began before
+ * the segment loses the words spoken before it, so a part never opens on the
+ * tail of the previous part's sentence.
+ */
+export function trimCaptionBefore(caption: CaptionLine, start: number): CaptionLine {
+  const words = caption.words;
+  if (!words?.length || words[0].end > start + 0.05) return caption;
+  const kept = words.filter((w) => w.end > start + 0.05);
+  if (!kept.length) return { ...caption, words: [], text: "" };
+  return {
+    ...caption,
+    startTime: Math.max(caption.startTime, kept[0].start),
+    words: kept,
+    text: captionTextFromWords(kept),
+  };
 }
 
 export function shiftCaptionsBy(

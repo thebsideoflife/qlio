@@ -1,4 +1,5 @@
 import type { CaptionLine, CaptionWord } from "./types";
+import { captionTextFromWords } from "./captionGrouping";
 
 /**
  * Exclusive-end timing rule shared by editor playback and Remotion.
@@ -12,12 +13,33 @@ export function activeCaptionAt(
   currentTime: number,
   notBefore?: number,
 ): CaptionLine | undefined {
-  return captions.find(
-    (caption) =>
-      currentTime >= caption.startTime &&
-      currentTime < caption.endTime &&
-      (notBefore == null || (caption.speechEndTime ?? caption.endTime) > notBefore),
+  const caption = captions.find(
+    (c) =>
+      currentTime >= c.startTime &&
+      currentTime < c.endTime &&
+      (notBefore == null || (c.speechEndTime ?? c.endTime) > notBefore),
   );
+  return caption && notBefore != null ? trimCaptionBefore(caption, notBefore) : caption;
+}
+
+/**
+ * A caption that began before the part did loses the words spoken before the
+ * part's start: a part opens on its own words, never on the tail of the
+ * previous part's sentence. Translations (no word timing) are left whole.
+ */
+export function trimCaptionBefore(caption: CaptionLine, start: number): CaptionLine {
+  const words = caption.words;
+  if (!words?.length || words[0].end > start + 0.05) return caption;
+  const kept = words.filter((w) => w.end > start + 0.05);
+  if (!kept.length) return { ...caption, words: [], text: "" };
+  return {
+    ...caption,
+    startTime: Math.max(caption.startTime, kept[0].start),
+    words: kept,
+    text: captionTextFromWords(kept),
+    lineBreakBefore:
+      caption.lineBreakBefore != null && caption.lineBreakBefore > kept[0].start ? caption.lineBreakBefore : undefined,
+  };
 }
 
 /**

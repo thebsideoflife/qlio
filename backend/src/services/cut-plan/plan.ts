@@ -444,10 +444,13 @@ export function planCut(input: PlanInput): CutPlan {
       // A known cliffhanger line may come hard on the heels of the one before it (arguments run fast);
       // any real gap between two complete sentences is enough to break there
       const knownHook = guideStrength.has(i + 1) || cutBefore.has(i + 1);
+      // A known cliffhanger line may come hard on the heels of the one before it, but only where the
+      // picture cuts there too: otherwise the next part opens on the tail of someone else's shot
+      const cutInGap = cutIn(S[i].end - 0.3, S[i + 1].start + 0.4) !== null;
       // Under a hard limit, any gap between two complete sentences may carry a break (a last resort
       // so a long unbroken stretch can still be split)
       const tight = gap < settings.minBreakGapSec;
-      if (gap < (knownHook && S[i].complete ? 0.04 : settings.minBreakGapSec) && !(Number.isFinite(hardMax) && S[i].complete && gap >= 0.04)) continue;
+      if (gap < (knownHook && cutInGap && S[i].complete ? 0.04 : settings.minBreakGapSec) && !(Number.isFinite(hardMax) && S[i].complete && gap >= 0.04)) continue;
       if (!S[i].complete && gap < 1) continue; // never between two halves of one thought
       const out = outPoint(i, S[i + 1].start);
       const inn = inPoint(i + 1, out.t);
