@@ -30,6 +30,7 @@ import {
   splitEditedWord,
   wordEditKey,
   distinctWordTimings,
+  naturalCase,
 } from "@/remotion/captionGrouping";
 import { isOriginalCaptionLanguage } from "@/lib/transcript";
 import { reanchorKeyframesToTimeline } from "@/lib/timelineKeyframes";
@@ -758,7 +759,8 @@ export const editorSlice = createSlice({
     setTranscriptWords: (state, action: PayloadAction<CaptionWord[]>) => {
       // Exact duplicates (chunk overlap) go; words with no duration or a shared
       // timing get their own, so every word can be edited (same as the export)
-      state.sourceWords = distinctWordTimings(action.payload);
+      // Shouted lines come back in capitals; captions show them in sentence case
+      state.sourceWords = naturalCase(distinctWordTimings(action.payload));
       // Applies the word edits too.
       regroupOriginalCaptions(state);
     },

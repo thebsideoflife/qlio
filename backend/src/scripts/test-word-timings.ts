@@ -1,6 +1,6 @@
 /** Every word gets its own timing, so every word can be edited; normal words keep their keys. */
 import assert from "node:assert/strict";
-import { applyWordEdits, distinctWordTimings, wordEditKey } from "../utils/caption-grouping";
+import { applyWordEdits, distinctWordTimings, naturalCase, wordEditKey } from "../utils/caption-grouping";
 
 const words = [
   { start: 65.84, end: 66.1, value: "work." },
@@ -28,4 +28,14 @@ assert.deepEqual(distinctWordTimings(out).map(wordEditKey), keys, "running it tw
 // Edits: by the new key, by the old shared key, and on a normal word
 const edited = applyWordEdits(words, { [wordEditKey(out[2])]: "uh", "67.08-67.08": "Two", "65.84-66.1": "job." });
 assert.deepEqual(edited.map((w) => w.value), ["job.", "Two", "uh", "the", "best.", "Again", "a", "b"]);
-console.log("word-timings: 13 checks passed");
+// Shouted lines: sentence case, "I" kept, lone acronyms kept, edits untouched
+const shout = (text: string) => text.split(" ").map((value, i) => ({ start: i, end: i + 0.5, value }));
+const said = (text: string) => naturalCase(shout(text)).map((w) => w.value).join(" ");
+assert.equal(said("he doesn't hurt! PUT IT DOWN NOW. PUT IT DOWN NOW."), "he doesn't hurt! Put it down now. Put it down now.");
+assert.equal(said("BACK IT AWAY FROM ME, MAN, OKAY? I'M ASKING."), "Back it away from me, man, okay? I'm asking.");
+assert.equal(said("so people here. YOU CAN'T TAKE MY BIKE. It's my bike."), "so people here. You can't take my bike. It's my bike.");
+assert.equal(said("Call the FBI now."), "Call the FBI now.");
+assert.equal(said("I think so"), "I think so");
+const kept = applyWordEdits(shout("PUT IT DOWN"), { "1-1.5": "IT" });
+assert.deepEqual(kept.map((w) => w.value), ["Put", "IT", "down"], "a word the producer typed keeps their case");
+console.log("word-timings: 19 checks passed");
