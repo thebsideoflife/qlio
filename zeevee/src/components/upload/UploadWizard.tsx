@@ -25,9 +25,6 @@ import { uploadToS3 } from "@/services/s3Upload";
 import { cn } from "@/lib/utils";
 import type { AppDispatch } from "@/store/store";
 
-// Maximum video duration in seconds (2 hours)
-const MAX_VIDEO_DURATION_SECONDS = 120 * 60;
-
 interface UploadWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -97,17 +94,7 @@ export function UploadWizard({ open, onOpenChange, initialCategory }: UploadWiza
       console.warn("Error getting video duration:", err);
     }
 
-    // 2. Validate duration (max 2 hours)
-    if (duration > MAX_VIDEO_DURATION_SECONDS) {
-      const durationMinutes = Math.round(duration / 60);
-      setDurationError(
-        `Video is too long (${durationMinutes} minutes). Maximum allowed duration is 120 minutes.`,
-      );
-      setIsCreatingAsset(false);
-      setUploadProgress("idle");
-      return;
-    }
-
+    // No length limit: long titles are split into pieces for processing
     try {
       // 2. Get temporary credentials for multipart upload
       const uploadInfo = await getUploadCredentials(file.type, {

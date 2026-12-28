@@ -90,22 +90,6 @@ interface SegmentRender {
 // FFmpeg helpers (pattern from splitVideo.ts)
 // ---------------------------------------------------------------------------
 
-async function downloadFromS3(
-  bucket: string,
-  key: string,
-  localPath: string,
-): Promise<void> {
-  console.log(`Downloading s3://${bucket}/${key} to ${localPath}`);
-  const response = await s3Client.send(
-    new GetObjectCommand({ Bucket: bucket, Key: key }),
-  );
-  if (!response.Body) throw new Error("Empty response body from S3");
-  const writeStream = createWriteStream(localPath);
-  await pipeline(response.Body as Readable, writeStream);
-  const stats = await fs.stat(localPath);
-  console.log(`Downloaded ${stats.size} bytes`);
-}
-
 const DEFAULT_SOURCE_ASPECT = 16 / 9;
 
 function parseFrameRate(raw: string | undefined): number | null {
@@ -427,8 +411,13 @@ export const handler: Handler<
   const { bucket, key } = parseS3Uri(sourceS3Uri);
   const tmpDir = `/tmp/${jobId}`;
   await fs.mkdir(tmpDir, { recursive: true });
-  const inputPath = path.join(tmpDir, "source.mp4");
-  await downloadFromS3(bucket, key, inputPath);
+  // Read the source straight from S3: FFmpeg seeks to each part with range
+  // requests, so a feature-length master never has to fit on the Lambda's disk
+  const inputPath = await getSignedUrl(
+    s3Client,
+    new GetObjectCommand({ Bucket: bucket, Key: key }),
+    { expiresIn: 6 * 3600 },
+  );
 
   let sourceAspect = DEFAULT_SOURCE_ASPECT;
   let sourceFps: number | undefined;

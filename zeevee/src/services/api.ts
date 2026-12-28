@@ -40,6 +40,12 @@ export interface UploadCredentialsResponse {
   };
 }
 
+/** Fresh credentials for an upload still in progress (they last an hour; a feature-length file can take longer). */
+export const refreshUploadCredentials = async (assetId: string): Promise<UploadCredentialsResponse["credentials"]> => {
+  const response = await axios.post(`${API_URL}/upload`, { refreshAssetId: assetId }, { headers: getAuthHeaders() });
+  return response.data.credentials;
+};
+
 export const getUploadCredentials = async (
   fileType: string,
   metadata: Record<string, unknown>,

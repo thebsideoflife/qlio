@@ -10,6 +10,7 @@ import {
 import { spawn } from "child_process";
 import { createWriteStream, createReadStream, promises as fs } from "fs";
 import { pipeline } from "stream/promises";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Readable } from "stream";
 import path from "path";
 
@@ -128,7 +129,7 @@ async function extractChunk(
     args.push("-y", outputPath);
 
     console.log(`Extracting chunk: start=${startTime}s, duration=${duration}s`);
-    console.log("FFmpeg args:", args.join(" "));
+    console.log("FFmpeg args:", args.join(" ").replace(/https?:\/\/\S+/g, "<signed S3 link>"));
 
     const ffmpeg = spawn("ffmpeg", args);
 
@@ -159,31 +160,6 @@ async function extractChunk(
       reject(err);
     });
   });
-}
-
-/**
- * Downloads a file from S3 to local filesystem
- */
-async function downloadFromS3(
-  bucket: string,
-  key: string,
-  localPath: string
-): Promise<void> {
-  console.log(`Downloading s3://${bucket}/${key} to ${localPath}`);
-
-  const response = await s3Client.send(
-    new GetObjectCommand({ Bucket: bucket, Key: key })
-  );
-
-  if (!response.Body) {
-    throw new Error("Empty response body from S3");
-  }
-
-  const writeStream = createWriteStream(localPath);
-  await pipeline(response.Body as Readable, writeStream);
-
-  const stats = await fs.stat(localPath);
-  console.log(`Downloaded ${stats.size} bytes to ${localPath}`);
 }
 
 /**
@@ -282,7 +258,8 @@ export const handler: Handler<SplitVideoEvent, SplitVideoResult> = async (
 
   try {
     // Check file size before downloading (Lambda has 10GB /tmp limit)
-    const MAX_FILE_SIZE = 8 * 1024 * 1024 * 1024; // 8GB
+    // A chunk (not the whole source) has to fit on the 10GB disk, with room for its re-encoded audio
+    const MAX_CHUNK_BYTES = 9 * 1024 * 1024 * 1024;
     let fileSize: number;
 
     try {
@@ -325,25 +302,20 @@ export const handler: Handler<SplitVideoEvent, SplitVideoResult> = async (
       throw headErr;
     }
 
-    if (fileSize > MAX_FILE_SIZE) {
-      throw new Error(
-        `Source video too large (${Math.round(
-          fileSize / 1024 / 1024 / 1024
-        )}GB). Maximum supported size is 8GB.`
-      );
-    }
-
     console.log(`Source video size: ${Math.round(fileSize / 1024 / 1024)}MB`);
 
     // Create temp directory for processing
     const tmpDir = `/tmp/${assetId}`;
     await fs.mkdir(tmpDir, { recursive: true });
 
-    const inputPath = path.join(tmpDir, "input.mp4");
-
-    // Download source video
-    console.log("Downloading source video...");
-    await downloadFromS3(bucket, s3Key, inputPath);
+    // Read the source straight from S3 (FFmpeg seeks with range requests), so
+    // a master larger than the Lambda's disk still splits; only one chunk is
+    // on disk at a time
+    const inputPath = await getSignedUrl(
+      s3Client,
+      new GetObjectCommand({ Bucket: bucket, Key: s3Key }),
+      { expiresIn: 6 * 3600 }
+    );
 
     // Get actual duration from the video file (more reliable than passed duration)
     let actualDuration = duration;
@@ -357,6 +329,15 @@ export const handler: Handler<SplitVideoEvent, SplitVideoResult> = async (
     // Calculate chunk boundaries
     const chunks = calculateChunks(actualDuration);
     console.log(`Splitting into ${chunks.length} chunks:`, chunks);
+
+    // One chunk at a time has to fit on the Lambda's disk
+    const longestChunk = Math.max(...chunks.map((c) => c.duration));
+    const chunkBytes = actualDuration > 0 ? (fileSize * longestChunk) / actualDuration : fileSize;
+    if (chunkBytes > MAX_CHUNK_BYTES) {
+      throw new Error(
+        `Each ${Math.round(longestChunk / 60)}-minute piece of this ${Math.round(fileSize / 1024 ** 3)}GB file would be about ${Math.round(chunkBytes / 1024 ** 3)}GB, more than the ${Math.round(MAX_CHUNK_BYTES / 1024 ** 3)}GB that can be processed at once. Upload a lower-bitrate copy (under ${Math.round((MAX_CHUNK_BYTES * actualDuration) / longestChunk / 1024 ** 3)}GB).`
+      );
+    }
 
     // Pre-calculate S3 keys for all chunks - include assetId in filename for uniqueness in 12labs
     for (const chunk of chunks) {

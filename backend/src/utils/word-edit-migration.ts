@@ -19,7 +19,7 @@
  * for a person to review.
  */
 
-import { isAddedWordKey, wordEditKey, type WordEdit } from "./caption-grouping";
+import { distinctWordTimings, isAddedWordKey, wordEditKey, type WordEdit } from "./caption-grouping";
 
 export interface MigratableWord {
   start: number;
@@ -57,11 +57,13 @@ export function migrateWordEdits(
   newWords: readonly MigratableWord[],
   wordEdits: Record<string, WordEdit>,
 ): WordEditMigration {
+  // Keys are those of the words as the editor shows them: each with its own timing
   const previousByKey = new Map<string, MigratableWord>();
-  for (const word of previousWords) {
+  for (const word of distinctWordTimings(previousWords)) {
     if (!previousByKey.has(wordEditKey(word))) previousByKey.set(wordEditKey(word), word);
+    if (word.legacyKey && !previousByKey.has(word.legacyKey)) previousByKey.set(word.legacyKey, word);
   }
-  const sorted = [...newWords].sort((a, b) => a.start - b.start);
+  const sorted = distinctWordTimings(newWords).sort((a, b) => a.start - b.start);
 
   const dropped: DroppedWordEdit[] = [];
   const placed = new Map<string, { key: string; value: WordEdit; distance: number }>();

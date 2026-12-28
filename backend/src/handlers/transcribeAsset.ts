@@ -149,18 +149,6 @@ function isS3NotFound(err: unknown): boolean {
   );
 }
 
-async function downloadS3ToFile(
-  bucket: string,
-  key: string,
-  dest: string,
-): Promise<void> {
-  const obj = await s3Client.send(
-    new GetObjectCommand({ Bucket: bucket, Key: key }),
-  );
-  if (!obj.Body) throw new Error(`Empty S3 object s3://${bucket}/${key}`);
-  await pipeline(obj.Body as Readable, createWriteStream(dest));
-}
-
 function isS3PreconditionFailed(err: unknown): boolean {
   const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
   return e.name === "PreconditionFailed" || e.$metadata?.httpStatusCode === 412;
@@ -825,10 +813,11 @@ async function prepareSubmitIntent(params: {
 }): Promise<SporeLabsSubmitIntent> {
   const { assetId, transcriptionVersion, idempotencyKey, bucket, key, workDir, language } =
     params;
-  const sourcePath = path.join(workDir, "source");
+  // Read the video straight from S3: a feature-length master can be larger
+  // than the Lambda's disk, and only its audio is needed
+  const sourcePath = await getSignedUrl(s3Client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: 6 * 3600 });
   const audioPath = path.join(workDir, "audio.wav");
-  console.log(`[transcribe] downloading s3://${bucket}/${key}`);
-  await downloadS3ToFile(bucket, key, sourcePath);
+  console.log(`[transcribe] reading s3://${bucket}/${key} from S3`);
 
   const probe = await probeMedia(sourcePath);
   const audioStartInVideoSec = probe.audioStartSec;
@@ -854,9 +843,9 @@ async function prepareSubmitIntent(params: {
       "pcm_s16le",
       audioPath,
     ],
-    { timeout: 600_000, maxBuffer: 20 * 1024 * 1024 },
+    // Reading a feature-length master over the network takes a while
+    { timeout: 840_000, maxBuffer: 20 * 1024 * 1024 },
   );
-  await unlink(sourcePath).catch(() => undefined);
 
   const wav = await readWavInfoFromFile(audioPath);
   if (wav.sampleRate !== WHISPER_SAMPLE_RATE || wav.channels !== 1) {
