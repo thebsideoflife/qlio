@@ -53,6 +53,7 @@ import {
   thumbnailNotes,
   type ThumbnailSceneInput,
 } from "../utils/thumbnail-export-files";
+import { namedTranscriptFor } from "../utils/transcript-source";
 import { showSlug } from "../services/thumbnails/frameMath";
 import type { StoredThumbnailSet } from "../services/thumbnails/setPass";
 import { hydrateSegmentMetadata } from "../services/segmentMetadataStore";
@@ -171,6 +172,7 @@ function captionRevision(
     aspect: framing?.aspectRatio ?? null,
     transcriptionVersion: asset?.transcriptionVersion ?? null,
     transcriptionUrl: asset?.transcriptionUrl ?? null,
+    namedTranscriptUrl: asset ? namedTranscriptFor(asset) : null,
     translations: asset?.translations ?? null,
   });
 }
@@ -200,6 +202,7 @@ async function loadCaptionLines(
         ? (asset.translations as Record<string, string>)
         : {},
     transcriptionUrl: typeof asset.transcriptionUrl === "string" ? asset.transcriptionUrl : null,
+    namedTranscriptUrl: namedTranscriptFor(asset),
   });
   for (const uri of uris) {
     try {

@@ -53,6 +53,7 @@ import {
   THUMBNAIL_PICK_VERSION,
   type SourceInfo,
 } from "../services/thumbnails/pick";
+import { namedTranscriptFor } from "../utils/transcript-source";
 import { freshThumbnailKey, runSetPass, setFingerprint, type SetPassScene, type StoredThumbnailSet } from "../services/thumbnails/setPass";
 import { proxyKeyForAsset } from "../services/reframe-proxy";
 import { toThumbnailReview } from "../utils/thumbnail-review";
@@ -477,7 +478,7 @@ async function executeExportMetadataJob(
     let transcript: TranscriptSegment[] = [];
     if (asset.transcriptionUrl) {
       try {
-        transcript = await fetchTranscriptFromS3(asset.transcriptionUrl);
+        transcript = await fetchTranscriptFromS3(namedTranscriptFor(asset) ?? asset.transcriptionUrl);
         console.log(
           `[ExportMetadata] Loaded transcript (${transcript.length} segments) for enrichment`,
         );

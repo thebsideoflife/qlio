@@ -19,6 +19,7 @@ import { pruneSegmentMetadata } from "../services/export-metadata";
 import { checkAuth } from "../utils/auth";
 import { presignS3Uri, presignTranslationMap } from "../utils/s3";
 import { deliverOriginalTranscript } from "../utils/transcript-delivery";
+import { namedTranscriptFor } from "../utils/transcript-source";
 import { inferOriginalTranscriptLanguage } from "../utils/transcript-format";
 import { presignRenderDownload } from "../utils/renderDownloads";
 import { hydrateSegmentMetadata } from "../services/segmentMetadataStore";
@@ -175,6 +176,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         originalLanguage: asset.originalLanguage,
         transcriptionVersion: asset.transcriptionVersion,
         transcriptionUrl: asset.transcriptionUrl,
+        namedTranscriptUrl: namedTranscriptFor(asset),
       });
       if (deliveredTranscript.transcriptionUrl) {
         asset.transcriptionCandidates =

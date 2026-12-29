@@ -9,7 +9,7 @@ import {
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
 import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { checkAuth } from "../utils/auth";
-import { resolveRenderTranscriptCandidates } from "../utils/transcript-source";
+import { namedTranscriptFor, resolveRenderTranscriptCandidates } from "../utils/transcript-source";
 import {
   DEFAULT_CAPTION_SETTINGS,
   mergeCaptionSettings,
@@ -380,6 +380,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         ? asset.transcriptionVersion
         : undefined,
     translations,
+    namedTranscriptUrl: namedTranscriptFor(asset),
     transcriptionUrl:
       typeof asset.transcriptionUrl === "string"
         ? asset.transcriptionUrl

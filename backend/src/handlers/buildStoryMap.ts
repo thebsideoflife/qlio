@@ -8,7 +8,7 @@ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { parseTranscriptJson } from "../utils/transcript-format";
+import { LEGACY_TRANSCRIPTION_VERSION, originalTranscriptKey, parseTranscriptJson } from "../utils/transcript-format";
 import { buildStoryMap, StoryMapError } from "../services/story-map/build";
 import { saveStoryMap, storyMapKey } from "../services/story-map/store";
 import { askForFixes, nameCandidates, nameTokens, NAME_FIXES_VERSION, validFixes, writeNameFixes, type NameFix } from "../services/cast/nameFixes";
@@ -66,10 +66,11 @@ async function seriesOf(asset: Record<string, unknown>): Promise<Record<string, 
 
 /** Find and write misheard cast names, add a producer's spelling, or undo one. */
 async function runNameFixes(assetId: string, asset: Record<string, unknown>, job: NameFixEvent) {
-  // The transcription's own file: fixes always start from it
-  const base = asset.nameFixesBase as { url?: string; version?: string } | undefined;
-  const url =
-    base?.url && String(base.version ?? "") === String(asset.transcriptionVersion ?? "") ? base.url : (asset.transcriptionUrl as string);
+  // The transcription's own file (the current version's original): fixes always start from it
+  const stored = asset.transcriptionUrl as string;
+  const version = typeof asset.transcriptionVersion === "string" ? asset.transcriptionVersion : "";
+  const [, , tBucket] = stored.split("/");
+  const url = version && version !== LEGACY_TRANSCRIPTION_VERSION ? `s3://${tBucket}/${originalTranscriptKey(assetId, version)}` : stored;
   const current = (Array.isArray(asset.nameFixes) ? asset.nameFixes : []) as NameFix[];
   const rejected = new Set((Array.isArray(asset.nameFixesRejected) ? asset.nameFixesRejected : []) as string[]);
   const series = await seriesOf(asset);
@@ -135,7 +136,7 @@ async function runNameFixes(assetId: string, asset: Record<string, unknown>, job
       TableName: TABLE_NAME,
       Key: { assetId },
       UpdateExpression:
-        "SET nameFixes = :f, nameFixesRejected = :r, nameFixesAt = :u, nameFixesVersion = :v, transcriptionUrl = :t, nameFixesBase = :b",
+        "SET nameFixes = :f, nameFixesRejected = :r, nameFixesAt = :u, nameFixesVersion = :v, nameFixedUrl = :t",
       // Only if no new transcription landed meanwhile
       ConditionExpression: "attribute_not_exists(transcriptionVersion) OR transcriptionVersion = :tv",
       ExpressionAttributeValues: {
@@ -143,8 +144,7 @@ async function runNameFixes(assetId: string, asset: Record<string, unknown>, job
         ":r": [...rejected],
         ":u": new Date().toISOString(),
         ":v": NAME_FIXES_VERSION,
-        ":t": fixedUrl,
-        ":b": { url, version: String(asset.transcriptionVersion ?? "") },
+        ":t": fixedUrl === url ? null : fixedUrl,
         ":tv": asset.transcriptionVersion ?? null,
       },
     }),

@@ -4,6 +4,7 @@ import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
 import { checkAuth } from "../utils/auth";
 import { presignS3Uri, presignTranslationMap } from "../utils/s3";
 import { deliverOriginalTranscript } from "../utils/transcript-delivery";
+import { namedTranscriptFor } from "../utils/transcript-source";
 import { inferOriginalTranscriptLanguage } from "../utils/transcript-format";
 
 const dynamoClient = new DynamoDBClient({});
@@ -71,6 +72,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       originalLanguage: asset.originalLanguage,
       transcriptionVersion: asset.transcriptionVersion,
       transcriptionUrl: asset.transcriptionUrl,
+      namedTranscriptUrl: namedTranscriptFor(asset),
     });
     if (deliveredTranscript.transcriptionUrl) {
       asset.transcriptionCandidates =
