@@ -317,16 +317,16 @@ import("../utils/thumbnail-export-files").then(async (files) => {
     showName: "The Show Title",
     scenes: [{ segmentId: "a", title: "One", sceneNumber: 1, startTime: 103.4 }],
   });
-  check("package uses runbook names in a thumbnails folder", () => {
+  check("package uses runbook names in the Artwork folder", () => {
     assert.equal(layout.scenes[0].thumbnailFilename, "the-show-title_scene_01_01m43s.jpg");
-    assert.equal(layout.scenes[0].thumbnailPath, "My Show/thumbnails/the-show-title_scene_01_01m43s.jpg");
+    assert.equal(layout.scenes[0].thumbnailPath, "Qlio_My Show/Qlio_My Show Artwork/the-show-title_scene_01_01m43s.jpg");
   });
   check("metadata JSON points at the thumbnails folder", () => {
     const doc = localizeExportMetadataDocument({ scenes: [{ segmentId: "a", thumbnailUrl: "https://x" }] }, layout, {
       includePoster: false,
       includeThumbnails: true,
     });
-    assert.equal(doc.scenes[0].thumbnailUrl, "thumbnails/the-show-title_scene_01_01m43s.jpg");
+    assert.equal(doc.scenes[0].thumbnailUrl, "Qlio_My Show Artwork/the-show-title_scene_01_01m43s.jpg");
   });
   console.log(`thumbnail-math: ${checks} checks passed`);
 }).catch((err) => {

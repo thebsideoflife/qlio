@@ -19,6 +19,7 @@ import {
 import { fetchTranscriptFromS3 } from "../utils/transcript";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { loadStoryMap, saveStoryMap } from "../services/story-map/store";
+import { NAME_FIXES_VERSION } from "../services/cast/nameFixes";
 import { castFame } from "../services/cast/fame";
 import { applyStoryMapEdit, type StoryMapEdit } from "../services/story-map/edit";
 import { loadShots } from "../services/shots/store";
@@ -202,7 +203,7 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
       TableName: TABLE_NAME,
       Key: { assetId },
       // Names, in case any is a DynamoDB reserved word
-      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount, posterTmdbId, #title, originalName, #category",
+      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount, posterTmdbId, #title, originalName, #category, nameFixes, nameFixesVersion",
       ExpressionAttributeNames: { "#title": "title", "#category": "category" },
     }),
   );
@@ -232,6 +233,18 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
       }),
     );
     return reply(200, { status: "ready", map: next });
+  }
+  // Undo one cast-name fix ("Louis" was right after all)
+  if (method === "POST" && body.action === "undoNameFix" && typeof body.from === "string") {
+    if (!process.env.STORY_MAP_FUNCTION_NAME) return reply(503, { error: "Story maps are not set up here" });
+    await new LambdaClient({}).send(
+      new InvokeCommand({
+        FunctionName: process.env.STORY_MAP_FUNCTION_NAME,
+        InvocationType: "RequestResponse",
+        Payload: Buffer.from(JSON.stringify({ assetId, nameFixes: { undo: body.from } })),
+      }),
+    );
+    return reply(200, { ok: true });
   }
   if (method === "POST") {
     if (!process.env.STORY_MAP_FUNCTION_NAME) return reply(503, { error: "Story maps are not set up here" });
@@ -268,8 +281,37 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
           new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000)),
         ])
       : null;
+  // Once the cast is known, check the transcript for misheard cast names (once per title)
+  if (cast?.members.length && asset.transcriptionUrl && process.env.STORY_MAP_FUNCTION_NAME && Number(asset.nameFixesVersion ?? 0) < NAME_FIXES_VERSION) {
+    const names = [
+      ...new Set(
+        cast.members.flatMap((m) => [m.character, m.performer]).filter((n): n is string => !!n && !/^(himself|herself|themselves|self)$/i.test(n)),
+      ),
+    ];
+    try {
+      await docClient.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { assetId },
+          UpdateExpression: "SET nameFixesVersion = :v",
+          ConditionExpression: "attribute_not_exists(nameFixesVersion) OR nameFixesVersion < :v",
+          ExpressionAttributeValues: { ":v": NAME_FIXES_VERSION },
+        }),
+      );
+      await new LambdaClient({}).send(
+        new InvokeCommand({
+          FunctionName: process.env.STORY_MAP_FUNCTION_NAME,
+          InvocationType: "Event",
+          Payload: Buffer.from(JSON.stringify({ assetId, nameFixes: { names } })),
+        }),
+      );
+    } catch {
+      /* another request started it */
+    }
+  }
   return reply(200, {
     cast,
+    nameFixes: Array.isArray(asset.nameFixes) ? asset.nameFixes : [],
     status,
     ...(asset.storyMapError ? { error: asset.storyMapError } : {}),
     updatedAt: asset.storyMapUpdatedAt ?? null,

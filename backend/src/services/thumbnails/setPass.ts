@@ -93,8 +93,17 @@ async function askWithImages<T>(
   return parseJson<T>(String(result.content ?? ""));
 }
 
+/** A new object key for each written frame (the CDN caches by path). */
+export function freshThumbnailKey(key: string): string {
+  return key.replace(/-pick\d+(?=\.[a-z0-9]+$)/i, "").replace(/(\.[a-z0-9]+)$/i, `-pick${Date.now()}${Math.floor(Math.random() * 1000)}$1`);
+}
+
+const producerPicked = (p: StoredThumbnailPick) => p.flags.some((f) => f.startsWith("human review:"));
+
 export interface SetPassResult {
   picks: Map<string, StoredThumbnailPick>;
+  /** Scenes whose file was written again, at a new key. */
+  keys: Map<string, string>;
   set: StoredThumbnailSet;
 }
 
@@ -153,6 +162,14 @@ export async function runSetPass(params: {
     }
   }
 
+  // A producer's own pick is fixed: the set balances around it, never changes it
+  balanceScenes.forEach((b, i) => {
+    const p = picks.get(scenes[i].segmentId)!;
+    if (!producerPicked(p)) return;
+    const mine = p.candidates[p.chosen];
+    if (mine) b.candidates = b.candidates.filter((c) => c.time === mine.time).concat(b.candidates.some((c) => c.time === mine.time) ? [] : [mine]);
+  });
+
   // 2. Criterion 9 and the caps, in code
   const result = balanceSet(balanceScenes, { singlePresenter });
   const choice = [...result.choice];
@@ -198,11 +215,12 @@ export async function runSetPass(params: {
   }
 
   // 4. Store the choices (as indexes into each scene's stored candidates) and re-export
+  const keys = new Map<string, string>();
   await Promise.all(
     scenes.map(async (s, i) => {
       const p = picks.get(s.segmentId)!;
       const b = balanceScenes[i];
-      if (choice[i] < 0 || !b.candidates.length) return;
+      if (choice[i] < 0 || !b.candidates.length || producerPicked(p)) return;
       const chosen = b.candidates[choice[i]];
       const runner = result.runnerUp[i] >= 0 && result.runnerUp[i] !== choice[i] ? b.candidates[result.runnerUp[i]] : b.candidates.find((_, k) => k !== choice[i]);
       p.chosen = p.candidates.findIndex((c) => c.time === chosen.time);
@@ -215,14 +233,16 @@ export async function runSetPass(params: {
         p.flags.push(`set: cap kept broken, ${b2.detail} (no usable alternative)`);
       }
       if (!p.exported || Math.abs(p.exported.time - chosen.time) > 1e-3) {
+        const key = freshThumbnailKey(s.thumbnailKey);
         p.exported = await exportThumbnail({
           sourceUrl: params.sourceUrl,
           source: params.source,
           time: chosen.time,
           face: p.candidates[p.chosen].face,
           bucket: params.bucket,
-          key: s.thumbnailKey,
+          key,
         });
+        keys.set(s.segmentId, key);
       }
     }),
   );
@@ -233,6 +253,7 @@ export async function runSetPass(params: {
   const summary = summarizeSet(chosenAll, result, singlePresenter, gridSwaps);
   return {
     picks,
+    keys,
     set: {
       version: 1,
       fingerprint: setFingerprint(scenes),

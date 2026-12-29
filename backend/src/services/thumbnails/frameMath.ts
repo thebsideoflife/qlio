@@ -5,7 +5,7 @@
  */
 
 /** Bump when selection changes enough that stored picks should be redone. Mirrored in zeevee/src/lib/segmentMetadataFingerprint.ts. */
-export const THUMBNAIL_PICK_VERSION = 3;
+export const THUMBNAIL_PICK_VERSION = 4;
 
 /** A small grayscale copy of a candidate frame, row-major, 0–255. */
 export interface GrayFrame {

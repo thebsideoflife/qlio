@@ -1465,6 +1465,42 @@ function TranscriptPanel({
   });
   const scriptBodyRef = React.useRef<HTMLDivElement>(null);
 
+  // The script follows playback: the card being spoken stays in view. Scrolling
+  // the script by hand pauses that until "Follow playback" (or a word click).
+  const [following, setFollowing] = React.useState(true);
+  const followingRef = React.useRef(true);
+  const autoScrollingUntil = React.useRef(0);
+  const followCardIdx = React.useMemo(() => {
+    let idx = -1;
+    for (let i = 0; i < wordCards.length; i++) {
+      if (wordCards[i].startTime <= currentTime + 0.05) idx = i;
+      else break;
+    }
+    return idx;
+  }, [wordCards, currentTime]);
+  const pauseFollow = React.useCallback(() => {
+    if (Date.now() < autoScrollingUntil.current) return;
+    followingRef.current = false;
+    setFollowing(false);
+  }, []);
+  const resumeFollow = React.useCallback(() => {
+    followingRef.current = true;
+    setFollowing(true);
+  }, []);
+  React.useEffect(() => {
+    const box = scriptBodyRef.current;
+    if (!box || followCardIdx < 0 || !followingRef.current || editMode) return;
+    const card = box.querySelector<HTMLElement>(`[data-card-idx="${followCardIdx}"]`);
+    if (!card) return;
+    const top = card.offsetTop - box.offsetTop;
+    const visibleTop = box.scrollTop;
+    const visibleBottom = visibleTop + box.clientHeight;
+    // Only move when the card is leaving the middle band, so reading isn't jumpy
+    if (top >= visibleTop + box.clientHeight * 0.1 && top + card.offsetHeight <= visibleBottom - box.clientHeight * 0.25) return;
+    autoScrollingUntil.current = Date.now() + 600;
+    box.scrollTo({ top: Math.max(0, top - box.clientHeight * 0.3), behavior: "smooth" });
+  }, [followCardIdx, editMode]);
+
   // Memoize total duration calculation
   const shownDuration = React.useMemo(
     () =>
@@ -1542,10 +1578,26 @@ function TranscriptPanel({
       <div
         ref={scriptBodyRef}
         className="relative flex-1 overflow-y-auto px-5 py-4 space-y-4"
+        onWheel={pauseFollow}
+        onTouchMove={pauseFollow}
+        onKeyDown={(e) => {
+          if (["PageUp", "PageDown", "Home", "End"].includes(e.key)) pauseFollow();
+        }}
         onMouseUp={() => {
           if (scriptBodyRef.current) scriptTrim.onSelectEnd(scriptBodyRef.current);
         }}
       >
+        {!following && !editMode && hasTranscript && (
+          <div className="sticky top-0 z-10 -mt-2 flex justify-end">
+            <button
+              type="button"
+              onClick={resumeFollow}
+              className="rounded-full border border-border bg-background/95 px-3 py-1 text-xs font-medium shadow-sm hover:bg-muted"
+            >
+              Follow playback
+            </button>
+          </div>
+        )}
         {scriptTrim.selectionMenu}
         {previewMode && segments.length === 0 && (
         <div className="text-muted-foreground text-center py-10 text-sm font-medium">
@@ -1562,6 +1614,7 @@ function TranscriptPanel({
             return (
               <div
                 key={chunkIdx}
+                data-card-idx={chunkIdx}
                 className={cn(
                   "rounded-xl p-4 transition-all",
                   isChunkActive
@@ -1624,7 +1677,11 @@ function TranscriptPanel({
                         />
                       )}
                       <span
-                        onClick={() => !editMode && handleWordClick(word)}
+                        onClick={() => {
+                          if (editMode) return;
+                          resumeFollow();
+                          handleWordClick(word);
+                        }}
                         onFocus={() => {
                           if (!editMode) return;
                           setSelectedKey(word.key);

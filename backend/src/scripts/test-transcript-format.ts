@@ -725,7 +725,7 @@ const packed = buildExportPackageLayout({
   ],
 });
 assert(
-  packed.zipFilename === "Remembering Hayden Panettiere.zip",
+  packed.zipFilename === "Qlio_Remembering Hayden Panettiere.zip",
   "server zip uses the delivery folder name",
 );
 assert(

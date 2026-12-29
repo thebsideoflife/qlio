@@ -701,10 +701,11 @@ function assignTitles(
       if (i === undefined || S[i].start < sc.start - 0.05 || S[i].end > sc.end + 0.05) continue;
       if (!isVerbatim(q.text, S[i].text)) continue;
       const words = quoteWords(q.text).length;
-      if (words < 2 || words > 10) continue;
+      // Scene names stay short and punchy: at most seven words, best at three to six
+      if (words < 2 || words > 7) continue;
       let score = 0;
       if (cutBefore.has(i) || storyPointIdx.has(i)) score += 2;
-      if (words >= 3 && words <= 8) score += 1;
+      if (words >= 3 && words <= 6) score += 1;
       if (/\?$/.test(q.text.trim())) score += 0.5;
       // A title keeps ? and ! but drops a trailing full stop or comma
       options.push({ text: q.text.trim().replace(/[.,;:…]+$/, ""), score, i });

@@ -42,7 +42,7 @@ export function IntroClipControl({ projectId, disabled }: { projectId: string; d
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [placement, setPlacement] = useState<IntroPlacement>(clip?.placement ?? "every");
+  const [placement, setPlacement] = useState<IntroPlacement>(clip?.placement ?? "first");
 
   const pick = async (file: File) => {
     setError(null);
@@ -105,8 +105,8 @@ export function IntroClipControl({ projectId, disabled }: { projectId: string; d
         <div className="flex gap-1 ml-auto">
           {(
             [
-              ["every", "Before every part"],
               ["first", "Before Part 1 only"],
+              ["every", "Before every part"],
             ] as const
           ).map(([v, label]) => (
             <Button

@@ -198,7 +198,7 @@ export interface ThumbnailReview {
 }
 
 /** Mirrors THUMBNAIL_PICK_VERSION in backend/src/services/thumbnails/frameMath.ts. */
-export const THUMBNAIL_PICK_VERSION = 2;
+export const THUMBNAIL_PICK_VERSION = 4;
 
 function requestedDescriptionLengths(
   options?: ExportMetadataFingerprintOptions,
@@ -255,7 +255,9 @@ export function isSegmentMetadataStale(
   if (
     options?.includeThumbnails !== false &&
     ((!cached.thumbnailKey && !cached.thumbnailUrl) ||
-      (cached.thumbnailVersion ?? 1) < THUMBNAIL_PICK_VERSION)
+      // A newer picker re-picks, except where a producer chose the frame (as on the server)
+      ((cached.thumbnailVersion ?? 1) < THUMBNAIL_PICK_VERSION &&
+        !cached.thumbnailReview?.flags?.some((f) => f.startsWith("human review:"))))
   ) {
     return true;
   }

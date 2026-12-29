@@ -245,6 +245,11 @@ export function naturalCase<W extends GroupableWord>(words: readonly W[]): W[] {
     }
     i = j + 1;
   }
+  // Transcription sometimes writes the pronoun lowercase ("i think", "i'm"); it is always "I"
+  for (const w of out) {
+    const m = /^([^\p{L}]*)i(['’](?:m|ll|ve|d))?([^\p{L}'’]*)$/u.exec(w.value);
+    if (m) w.value = `${m[1]}I${m[2] ?? ""}${m[3]}`;
+  }
   return out;
 }
 

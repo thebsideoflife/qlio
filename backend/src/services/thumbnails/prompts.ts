@@ -67,3 +67,17 @@ Look for stretches that read as the same picture repeated: the same face, costum
 
 Suggest at most 4 swaps, only to the listed alternatives, only where they clearly improve the grid. Never suggest a weaker, spoiling or unsafe frame. Reply with JSON only:
 {"swaps":[{"scene":7,"use":"S07-c2","reason":"third dim interior in a row"}],"note":"one sentence on the grid"}`;
+
+export const FINAL_PICK_SYSTEM = `You make the last call on one scene's thumbnail. You are shown the finished 16:9 thumbnails for the scene, exactly as they will be published, numbered. Pick the one most likely to make a viewer stop scrolling and tap, judged the way it will be seen: small, on a phone.
+
+What wins, in order:
+1. The face is sharp: in focus, no motion blur, no smear from a camera move.
+2. The eyes are open and visible, and the expression reads instantly (anger, shock, disbelief, a smirk), not a mid-word mouth or a blank look.
+3. The face is big in the frame, with a clean background behind it.
+4. It fits the scene's title and mood.
+
+A frame that fails 1 or 2 loses to any frame that passes them. Answer with JSON only: {"best": <number>, "second": <number>, "reason": "<one short sentence on why best beats the others>"}`;
+
+export function finalPickUser(p: { showTitle: string | null; sceneTitle: string; count: number }): string {
+  return `${p.showTitle ? `Show: ${p.showTitle}\n` : ""}Scene: ${p.sceneTitle || "untitled"}\n${p.count} finished thumbnails follow, numbered #1 to #${p.count}.`;
+}

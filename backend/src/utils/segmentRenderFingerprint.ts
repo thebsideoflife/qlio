@@ -4,7 +4,7 @@ import type { WordEdit } from "./caption-grouping";
 
 // Bump whenever the Remotion bundle changes rendered pixels without changing
 // project inputs. This invalidates MP4s made by an older renderer.
-export const RENDER_PIPELINE_VERSION = 14;
+export const RENDER_PIPELINE_VERSION = 15;
 
 interface FramingKeyframe {
   time: number;

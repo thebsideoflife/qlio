@@ -991,6 +991,8 @@ export interface StoryMapResponse {
   shots?: { status: string; count: number | null; cuts: number[]; loudness?: number[] };
   /** Who plays each character and how famous they are (runbook fame index, 0–100). */
   cast?: { members: CastMember[] } | null;
+  /** Cast names the transcription misheard, fixed in the transcript. */
+  nameFixes?: Array<{ from: string; to: string; count: number }>;
 }
 
 export interface CastMember {
@@ -1007,6 +1009,10 @@ export const getStoryMap = async (assetId: string): Promise<StoryMapResponse> =>
 };
 
 /** Read the script again from scratch (runs in the background). */
+export const undoNameFix = async (assetId: string, from: string) => {
+  await axios.post(`${API_URL}/assets/${assetId}/story-map`, { action: "undoNameFix", from }, { headers: getAuthHeaders() });
+};
+
 export const rebuildStoryMap = async (assetId: string) => {
   await axios.post(`${API_URL}/assets/${assetId}/story-map`, {}, { headers: getAuthHeaders() });
 };

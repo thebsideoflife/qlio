@@ -185,7 +185,7 @@ export function StoryMapSection({
             : "";
 
   return (
-    <section className="rounded-lg border border-border bg-card/40" aria-label="Story Map">
+    <section className="rounded-lg border border-border bg-card/40" aria-label="Story units">
       <div className="flex items-center gap-2 px-3 py-2.5">
         <button
           type="button"
@@ -203,7 +203,7 @@ export function StoryMapSection({
           ) : (
             <span className="h-4 w-4 shrink-0" />
           )}
-          <span className="text-xs font-semibold">Story Map</span>
+          <span className="text-xs font-semibold">Story units</span>
           <span className="truncate text-xs text-muted-foreground">{summary}</span>
         </button>
         {(status === "none" || status === "failed" || (status === "ready" && open)) && (

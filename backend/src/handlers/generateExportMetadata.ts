@@ -48,11 +48,12 @@ import {
   exportFlags,
   exportThumbnail,
   pickSceneThumbnail,
+  finalLook,
   probeSource,
   THUMBNAIL_PICK_VERSION,
   type SourceInfo,
 } from "../services/thumbnails/pick";
-import { runSetPass, setFingerprint, type SetPassScene, type StoredThumbnailSet } from "../services/thumbnails/setPass";
+import { freshThumbnailKey, runSetPass, setFingerprint, type SetPassScene, type StoredThumbnailSet } from "../services/thumbnails/setPass";
 import { proxyKeyForAsset } from "../services/reframe-proxy";
 import { toThumbnailReview } from "../utils/thumbnail-review";
 import { presignS3Uri } from "../utils/s3";
@@ -645,7 +646,9 @@ async function executeExportMetadataJob(
         );
 
         if (missingOptions.includeThumbnails && sourceKey) {
-          const thumbKey = `thumbnails/projects/${projectId}/${seg.id}.jpg`;
+          // A new object per write: the CDN caches by path, so overwriting one key keeps
+          // Studio showing the old frame while the zip (read from S3) has the new one
+          const thumbKey = freshThumbnailKey(`thumbnails/projects/${projectId}/${seg.id}.jpg`);
           const legacyFrame = () =>
             extractFrameToS3({
               sourceBucket: BUCKET_NAME,
@@ -673,6 +676,10 @@ async function executeExportMetadataJob(
               descriptions: [desc.paragraph || desc.two_sentences || desc.short || ""].filter(Boolean),
               transcriptWords,
             });
+            // The last look at the finished frames, side by side
+            if (pick.candidates.length > 1) {
+              await finalLook({ pick, sourceUrl, source: await getSourceInfo(), showTitle: showInfo.series || videoTitle || null, sceneTitle: seg.title ?? "" });
+            }
             const best = pick.candidates[pick.chosen];
             if (best) {
               pick.exported = await exportThumbnail({
@@ -779,7 +786,8 @@ async function executeExportMetadataJob(
           });
           for (let i = 0; i < mergedMetadata.length; i++) {
             const updated = result.picks.get(mergedMetadata[i].segmentId);
-            if (updated) mergedMetadata[i] = { ...mergedMetadata[i], thumbnailPick: updated };
+            const key = result.keys.get(mergedMetadata[i].segmentId);
+            if (updated) mergedMetadata[i] = { ...mergedMetadata[i], thumbnailPick: updated, ...(key ? { thumbnailKey: key } : {}) };
           }
           thumbnailSet = result.set;
         } catch (err) {
@@ -931,7 +939,7 @@ async function handleThumbnailChoice(
     const candidate = pick.candidates[k];
     const previous = pick.chosen;
     // A new object per pick: the CDN caches by path, so overwriting the same key keeps serving the old frame
-    const newKey = entry.thumbnailKey.replace(/-pick\d+(?=\.[a-z0-9]+$)/i, "").replace(/(\.[a-z0-9]+)$/i, `-pick${Date.now()}$1`);
+    const newKey = freshThumbnailKey(entry.thumbnailKey);
     pick.exported = await exportThumbnail({
       sourceUrl,
       source: await probeSource(sourceUrl),

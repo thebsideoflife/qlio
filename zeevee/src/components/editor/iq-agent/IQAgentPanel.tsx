@@ -27,6 +27,7 @@ import { AgentThread } from "./AgentThread";
 import { BriefControls } from "./BriefControls";
 import { StoryCard } from "./StoryCard";
 import { RoughBreaksCard } from "./RoughBreaksCard";
+import { NameFixesNote } from "./NameFixesNote";
 import { useStoryContext } from "@/hooks/useStoryContext";
 import { stampLabelOf } from "@/lib/runbooks";
 import { Link } from "react-router-dom";
@@ -198,6 +199,7 @@ export function IQAgentPanel({
               disabled={agent.isRunning}
               onSeek={onSeek}
             />
+            <NameFixesNote assetId={assetId} fixes={storyCtx.story?.nameFixes} onChanged={storyCtx.refresh} />
             <BriefControls
               disabled={agent.isRunning}
               savedInputs={savedInputs}

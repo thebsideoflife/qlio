@@ -20,6 +20,7 @@ import {
   setSegmentMetadata,
   setProjectThumbnailUrl,
   markSynced,
+  updateSegmentTitle,
 } from "@/store/editorSlice";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -55,6 +56,7 @@ import {
   Save,
   RefreshCw,
   Sparkles,
+  Pencil,
 } from "lucide-react";
 import { cn, formatSegmentLabel } from "@/lib/utils";
 import {
@@ -2573,9 +2575,7 @@ function MetadataSceneCard({
 
         <div className="min-w-0 flex-1 space-y-1.5">
           {includeTitles && (
-            <p className="text-sm font-semibold leading-snug">
-              {formatSegmentLabel(index, segmentTitle)}
-            </p>
+            <EditableSceneTitle segmentId={segmentId} index={index} title={segmentTitle} />
           )}
           {showLine && (
             <p className="text-[11px] text-muted-foreground">{showLine}</p>
@@ -3273,5 +3273,48 @@ function RadioGroup<T extends string>({
         );
       })}
     </div>
+  );
+}
+
+/** The scene's name, edited in place: click, type, Enter (Esc cancels). */
+function EditableSceneTitle({ segmentId, index, title }: { segmentId: string; index: number; title: string }) {
+  const dispatch = useDispatch();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(title);
+  const save = () => {
+    const next = draft.replace(/\s+/g, " ").trim();
+    if (next && next !== title) dispatch(updateSegmentTitle({ id: segmentId, title: next }));
+    setEditing(false);
+  };
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") save();
+          if (e.key === "Escape") setEditing(false);
+        }}
+        aria-label={`Name of scene ${index + 1}`}
+        className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm font-semibold leading-snug focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setDraft(title);
+        setEditing(true);
+      }}
+      title="Rename this scene"
+      className="group -mx-1 block w-full rounded px-1 text-left text-sm font-semibold leading-snug hover:bg-muted"
+    >
+      {formatSegmentLabel(index, title)}
+      <Pencil className="ml-1.5 inline h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100" />
+    </button>
   );
 }

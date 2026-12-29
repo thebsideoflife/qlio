@@ -42,7 +42,7 @@ import {
   type CandidateScores,
   type CandidateAttributes,
 } from "./balance";
-import { SCENE_SCORING_SYSTEM, sceneScoringUser } from "./prompts";
+import { FINAL_PICK_SYSTEM, finalPickUser, SCENE_SCORING_SYSTEM, sceneScoringUser } from "./prompts";
 
 const execFileAsync = promisify(execFile);
 const s3 = new S3Client({});
@@ -514,6 +514,88 @@ export async function renderThumbnail(params: {
       ? { gamma: lift.gamma, mean_luma_before: lift.meanLumaBefore, mean_luma_after: lift.meanLumaAfter }
       : null,
   };
+}
+
+/**
+ * The last look: the top few candidates rendered as the finished thumbnail
+ * (full resolution, final crop) and compared side by side, because the
+ * scoring pass sees small frames where blur and half-closed eyes hide. The
+ * winner moves to the front of the candidates; nothing else changes. Returns
+ * the reason, or null when there was nothing to compare or the call failed.
+ */
+export async function finalLook(params: {
+  pick: StoredThumbnailPick;
+  sourceUrl: string;
+  source: SourceInfo;
+  showTitle: string | null;
+  sceneTitle: string;
+}): Promise<string | null> {
+  const { pick } = params;
+  const top = pick.candidates.slice(0, 3);
+  if (top.length < 2 || pick.chosen !== 0) return null;
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "final-"));
+  try {
+    const files = await Promise.all(
+      top.map(async (c, i) => {
+        const out = path.join(dir, `${i}.jpg`);
+        await renderThumbnail({ sourceUrl: params.sourceUrl, source: params.source, time: c.time, face: c.face, outFile: out });
+        // A smaller copy is plenty to judge, and cheaper to send
+        const small = path.join(dir, `${i}s.jpg`);
+        await execFileAsync(FFMPEG_PATH, ["-v", "error", "-i", out, "-vf", "scale=960:-2", "-q:v", "3", "-y", small], { timeout: 60_000 });
+        return fs.promises.readFile(small);
+      }),
+    );
+    const content: SporeLabsContentPart[] = [{ type: "text", text: finalPickUser({ showTitle: params.showTitle, sceneTitle: params.sceneTitle, count: files.length }) }];
+    files.forEach((buf, i) => {
+      content.push({ type: "text", text: `#${i + 1}` });
+      content.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${buf.toString("base64")}` } });
+    });
+    const result = await sporelabsChatCompletions({
+      model: SPORELABS_SONNET_MODEL,
+      messages: [
+        { role: "system", content: FINAL_PICK_SYSTEM },
+        { role: "user", content },
+      ],
+      maxTokens: 300,
+      temperature: 0,
+      timeoutMs: 90_000,
+      attempts: 2,
+    });
+    const reply = parseJsonObject(String(result.content ?? ""));
+    const best = Number(reply?.best) - 1;
+    const second = Number(reply?.second) - 1;
+    if (!(best >= 0 && best < top.length)) return null;
+    const reason = String(reply?.reason || "").slice(0, 160);
+    if (best !== 0) {
+      const order = [best, ...(second >= 0 && second < top.length && second !== best ? [second] : [])];
+      const rest = pick.candidates.filter((_, k) => !order.includes(k));
+      const leadTotal = Math.max(...pick.candidates.map((c) => c.total));
+      const moved = order.map((k) => pick.candidates[k]);
+      // The set pass ranks by total: the judged winner leads it
+      moved[0] = { ...moved[0], total: Math.max(moved[0].total, leadTotal + 0.01) };
+      pick.candidates = [...moved, ...rest];
+      pick.chosen = 0;
+      pick.runnerUp = pick.candidates.length > 1 ? 1 : -1;
+    }
+    pick.flags = pick.flags.filter((f) => !f.startsWith("final look:"));
+    pick.flags.push(`final look: ${best === 0 ? "kept the top pick" : `moved #${best + 1} to the top`}${reason ? `, ${reason}` : ""}`);
+    return reason || "checked";
+  } catch (err) {
+    console.warn("[Thumbnails] final look failed:", err instanceof Error ? err.message : err);
+    return null;
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  const m = /\{[\s\S]*\}/.exec(text);
+  if (!m) return null;
+  try {
+    return JSON.parse(m[0]) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
 }
 
 /** Flag lines for an export (upscale fallback). */

@@ -82,8 +82,8 @@ function uniqueSlug(base: string, used: Set<string>): string {
 
 export interface ExportPackageLayout {
   rootFolder: string;
-  /** Set when scenes are named by the Thumbnail Runbook (`[root]/thumbnails/`). */
-  thumbnailFolder: string | null;
+  /** Scene thumbnails and their review files: the Artwork folder, with the poster. */
+  thumbnailFolder: string;
   posterFolder: string;
   posterFilename: string;
   posterPath: string;
@@ -117,14 +117,17 @@ export function buildExportPackageLayout(params: {
   exportedAt?: Date;
   timeZone?: string;
 }): ExportPackageLayout {
-  const rootFolder = sanitizeFolderName(params.projectTitle || "Untitled");
-  const posterFolder = `${rootFolder} Poster Art`;
-  const posterFilename = `${rootFolder} poster.jpg`;
+  const baseName = sanitizeFolderName(params.projectTitle || "Untitled");
+  // Every folder is "Qlio_<title> …"; files keep the plain title
+  const rootFolder = `Qlio_${baseName}`;
+  const posterFolder = `${rootFolder} Artwork`;
+  const posterFilename = `${baseName} poster.jpg`;
   const videoFolder = `${rootFolder} Video Scenes`;
   const metadataFilename = `${safeExportFilenameBase(params.projectTitle)}-metadata.json`;
   const usedSlugs = new Set<string>();
   const runbookNames = params.showName !== undefined;
-  const thumbnailFolder = runbookNames ? "thumbnails" : null;
+  // Scene thumbnails sit with the poster in the Artwork folder
+  const thumbnailFolder = posterFolder;
 
   const scenes = params.scenes.map((scene, index) => {
     const sceneNumber = scene.sceneNumber ?? index + 1;
@@ -139,9 +142,7 @@ export function buildExportPackageLayout(params: {
       sceneNumber,
       slug,
       thumbnailFilename,
-      thumbnailPath: thumbnailFolder
-        ? `${rootFolder}/${thumbnailFolder}/${thumbnailFilename}`
-        : `${rootFolder}/${thumbnailFilename}`,
+      thumbnailPath: `${rootFolder}/${thumbnailFolder}/${thumbnailFilename}`,
       videoFilename,
       videoPath: `${rootFolder}/${videoFolder}/${videoFilename}`,
     };

@@ -10,7 +10,8 @@ import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { parseTranscriptJson } from "../utils/transcript-format";
 import { buildStoryMap, StoryMapError } from "../services/story-map/build";
-import { saveStoryMap } from "../services/story-map/store";
+import { saveStoryMap, storyMapKey } from "../services/story-map/store";
+import { askForFixes, nameCandidates, nameTokens, NAME_FIXES_VERSION, validFixes, writeNameFixes, type NameFix } from "../services/cast/nameFixes";
 import { STORY_MAP_VERSION } from "../services/story-map/types";
 import { SHOTS_VERSION } from "../services/shots/detect";
 import type { Word } from "../services/story-map/sentences";
@@ -52,11 +53,59 @@ async function loadWords(transcriptionUrl: string): Promise<Word[]> {
   return parsed.lines.flatMap((l) => l.words);
 }
 
-export const handler: Handler<{ assetId: string; force?: boolean }> = async (event) => {
+type NameFixEvent = { names?: string[]; undo?: string };
+
+/** Find and write misheard cast names, or undo one. */
+async function runNameFixes(assetId: string, asset: Record<string, unknown>, job: NameFixEvent) {
+  const url = asset.transcriptionUrl as string;
+  const current = (Array.isArray(asset.nameFixes) ? asset.nameFixes : []) as NameFix[];
+  const rejected = new Set((Array.isArray(asset.nameFixesRejected) ? asset.nameFixesRejected : []) as string[]);
+  let fixes: NameFix[];
+  if (job.undo) {
+    rejected.add(job.undo);
+    fixes = current.filter((f) => f.from !== job.undo);
+  } else {
+    const names = (job.names ?? []).filter(Boolean);
+    const [, , bucket, ...rest] = url.split("/");
+    const origUrl = `s3://${bucket}/${rest.join("/").replace(/\.json$/, "")}.original.json`;
+    // Always read the untouched words, so a second run sees what the first did
+    const words = await loadWords(origUrl).catch(() => loadWords(url));
+    const tokens = nameTokens(names);
+    const candidates = nameCandidates(words, tokens).filter((c) => !rejected.has(c.word));
+    const answers = await askForFixes({ title: String(asset.title || asset.originalName || ""), names, candidates });
+    fixes = validFixes(answers, candidates, tokens);
+    console.log(`[NameFixes] ${assetId}: ${candidates.length} candidates, fixes ${JSON.stringify(fixes)}`);
+  }
+  await writeNameFixes({
+    transcriptionUrl: url,
+    storyMap: asset.storyMapStatus === "ready" ? { bucket: BUCKET, key: storyMapKey(assetId) } : undefined,
+    fixes,
+  });
+  await docClient.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { assetId },
+      UpdateExpression: "SET nameFixes = :f, nameFixesRejected = :r, nameFixesAt = :u, nameFixesVersion = :v",
+      ExpressionAttributeValues: { ":f": fixes, ":r": [...rejected], ":u": new Date().toISOString(), ":v": NAME_FIXES_VERSION },
+    }),
+  );
+  return { assetId, nameFixes: fixes };
+}
+
+export const handler: Handler<{ assetId: string; force?: boolean; nameFixes?: NameFixEvent }> = async (event) => {
   const { assetId } = event;
   const res = await docClient.send(new GetCommand({ TableName: TABLE_NAME, Key: { assetId } }));
   const asset = res.Item;
   if (!asset) return { assetId, skipped: "no such title" };
+  if (event.nameFixes) {
+    if (typeof asset.transcriptionUrl !== "string" || !asset.transcriptionUrl.startsWith("s3://")) return { assetId, skipped: "no transcript" };
+    try {
+      return await runNameFixes(assetId, asset, event.nameFixes);
+    } catch (err) {
+      console.error(`[NameFixes] ${assetId} failed:`, err);
+      return { assetId, error: String(err) };
+    }
+  }
   if (typeof asset.transcriptionUrl !== "string" || !asset.transcriptionUrl.startsWith("s3://")) {
     await setStatus(assetId, { storyMapStatus: "failed", storyMapError: "This title has no transcript yet" });
     return { assetId, skipped: "no transcript" };

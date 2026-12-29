@@ -1,3 +1,5 @@
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, PanelRight, Plus, Sparkles, X as CloseIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -175,6 +177,10 @@ export function StoryView({
   onClose: () => void;
 }) {
   const [data, setData] = useState<StoryMapResponse | null>(null);
+  const titleName = useSelector((s: RootState) => s.editor.assetName)
+    .replace(/\.[a-z0-9]{2,4}$/i, "")
+    .replace(/[_]+/g, " ")
+    .trim();
   const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [focusLane, setFocusLane] = useState<string | null>(null);
@@ -344,7 +350,7 @@ export function StoryView({
     <>
       <header className="flex items-start justify-between gap-6 border-b border-border px-6 py-4">
         <div className="min-w-0 space-y-1">
-          <h2 className="text-lg font-semibold">Narrative IQ</h2>
+          <h2 className="text-lg font-semibold">Narrative IQ{titleName ? `: ${titleName}` : ""}</h2>
           {map.logline && <p className="max-w-4xl text-sm leading-snug text-muted-foreground">{map.logline}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
