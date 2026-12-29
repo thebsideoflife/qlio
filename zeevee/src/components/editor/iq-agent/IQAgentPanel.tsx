@@ -199,7 +199,7 @@ export function IQAgentPanel({
               disabled={agent.isRunning}
               onSeek={onSeek}
             />
-            <NameFixesNote assetId={assetId} fixes={storyCtx.story?.nameFixes} onChanged={storyCtx.refresh} />
+            <NameFixesNote assetId={assetId} ready={storyCtx.story?.status === "ready"} fixes={storyCtx.story?.nameFixes} onChanged={storyCtx.refresh} />
             <BriefControls
               disabled={agent.isRunning}
               savedInputs={savedInputs}

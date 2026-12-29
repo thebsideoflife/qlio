@@ -203,7 +203,7 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
       TableName: TABLE_NAME,
       Key: { assetId },
       // Names, in case any is a DynamoDB reserved word
-      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount, posterTmdbId, #title, originalName, #category, nameFixes, nameFixesVersion",
+      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount, posterTmdbId, #title, originalName, #category, nameFixes, nameFixesVersion, nameFixesAt, parentTitleId",
       ExpressionAttributeNames: { "#title": "title", "#category": "category" },
     }),
   );
@@ -233,6 +233,23 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
       }),
     );
     return reply(200, { status: "ready", map: next });
+  }
+  // A producer's spelling for a misheard name, for this title and its whole series
+  if (method === "POST" && body.action === "addNameFix" && typeof body.from === "string" && typeof body.to === "string") {
+    const from = body.from.trim();
+    const to = body.to.trim();
+    if (!/^\p{L}[\p{L}'’-]*$/u.test(from) || !/^\p{L}[\p{L}'’-]*$/u.test(to) || from === to) {
+      return reply(400, { error: "Give one word as heard and one word as it should be spelled" });
+    }
+    if (!process.env.STORY_MAP_FUNCTION_NAME) return reply(503, { error: "Story maps are not set up here" });
+    await new LambdaClient({}).send(
+      new InvokeCommand({
+        FunctionName: process.env.STORY_MAP_FUNCTION_NAME,
+        InvocationType: "RequestResponse",
+        Payload: Buffer.from(JSON.stringify({ assetId, nameFixes: { add: { from, to } } })),
+      }),
+    );
+    return reply(200, { ok: true });
   }
   // Undo one cast-name fix ("Louis" was right after all)
   if (method === "POST" && body.action === "undoNameFix" && typeof body.from === "string") {
@@ -282,7 +299,18 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
         ])
       : null;
   // Once the cast is known, check the transcript for misheard cast names (once per title)
-  if (cast?.members.length && asset.transcriptionUrl && process.env.STORY_MAP_FUNCTION_NAME && Number(asset.nameFixesVersion ?? 0) < NAME_FIXES_VERSION) {
+  const seriesAt = await (async () => {
+    if (typeof asset.parentTitleId !== "string") return "";
+    const p = await docClient.send(new GetCommand({ TableName: TABLE_NAME, Key: { assetId: asset.parentTitleId }, ProjectionExpression: "seriesNameFixesAt" }));
+    return String(p.Item?.seriesNameFixesAt ?? "");
+  })().catch(() => "");
+  const seriesNewer = !!seriesAt && seriesAt > String(asset.nameFixesAt ?? "");
+  if (
+    cast?.members.length &&
+    asset.transcriptionUrl &&
+    process.env.STORY_MAP_FUNCTION_NAME &&
+    (Number(asset.nameFixesVersion ?? 0) < NAME_FIXES_VERSION || seriesNewer)
+  ) {
     const names = [
       ...new Set(
         cast.members.flatMap((m) => [m.character, m.performer]).filter((n): n is string => !!n && !/^(himself|herself|themselves|self)$/i.test(n)),
@@ -293,9 +321,10 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
         new UpdateCommand({
           TableName: TABLE_NAME,
           Key: { assetId },
-          UpdateExpression: "SET nameFixesVersion = :v",
-          ConditionExpression: "attribute_not_exists(nameFixesVersion) OR nameFixesVersion < :v",
-          ExpressionAttributeValues: { ":v": NAME_FIXES_VERSION },
+          UpdateExpression: "SET nameFixesVersion = :v, nameFixesAt = :now",
+          // Once per version, or once per new series spelling
+          ConditionExpression: "attribute_not_exists(nameFixesVersion) OR nameFixesVersion < :v OR attribute_not_exists(nameFixesAt) OR nameFixesAt < :s",
+          ExpressionAttributeValues: { ":v": NAME_FIXES_VERSION, ":now": new Date().toISOString(), ":s": seriesAt || "0" },
         }),
       );
       await new LambdaClient({}).send(

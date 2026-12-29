@@ -13,7 +13,7 @@ import { CopyObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectComman
 import { sporelabsChatText, SPORELABS_HAIKU_MODEL } from "../sporelabs";
 
 const s3 = new S3Client({});
-export const NAME_FIXES_VERSION = 1;
+export const NAME_FIXES_VERSION = 2;
 
 export interface NameFix {
   from: string;
@@ -39,6 +39,32 @@ export function nameCandidates(words: Array<{ value: string }>, known: Set<strin
     .sort((a, b) => b[1].count - a[1].count)
     .slice(0, limit)
     .map(([word, v]) => ({ word, ...v }));
+}
+
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+/**
+ * A mishearing sounds like the name: same first letter, and either close in
+ * spelling (Louis/Luis) or the same consonants up front (Freud/Froy). Stops a
+ * model from "fixing" one person into another (Tony is not Lou).
+ */
+export function soundsAlike(from: string, to: string): boolean {
+  const a = from.toLowerCase().normalize("NFD").replace(/[^a-z]/g, "");
+  const b = to.toLowerCase().normalize("NFD").replace(/[^a-z]/g, "");
+  if (!a || !b || a[0] !== b[0]) return false;
+  if (editDistance(a, b) <= Math.max(1, Math.floor(Math.min(a.length, b.length) * 0.4))) return true;
+  const skel = (w: string) => w[0] + w.slice(1).replace(/[aeiouyhw]/g, "");
+  const sa = skel(a);
+  const sb = skel(b);
+  const [short, long] = sa.length <= sb.length ? [sa, sb] : [sb, sa];
+  return short.length >= 2 && long.startsWith(short);
 }
 
 /** Every first name, surname and nickname on the cast list, lowercased. */
@@ -70,7 +96,7 @@ export function validFixes(
     if (to.split(/\s+/).length > 1 || !/^\p{Lu}[\p{L}'’-]+$/u.test(to)) continue;
     const t = to.toLowerCase();
     const onList = tokens.has(t) || [...tokens].some((k) => k.length > t.length && k.startsWith(t) && t.length >= 3);
-    if (!onList) continue;
+    if (!onList || !soundsAlike(from, to)) continue;
     if (out.some((f) => f.from === from)) continue;
     out.push({ from, to, count: byWord.get(from)! });
   }
@@ -169,9 +195,18 @@ export async function writeNameFixes(params: {
   await s3.send(
     new PutObjectCommand({ Bucket: bucket, Key: key, Body: JSON.stringify(fixJson(source, map)), ContentType: "application/json" }),
   );
-  if (params.storyMap && map.size) {
-    const current = await readJson(params.storyMap.bucket, params.storyMap.key);
-    if (current) {
+  if (params.storyMap) {
+    // Fixes always apply to the map as it was built (kept beside it), so an undo comes out of the map too
+    const sm = params.storyMap;
+    const mapOrig = originalKey(sm.key);
+    let current = await readJson(sm.bucket, mapOrig);
+    if (!current) {
+      current = await readJson(sm.bucket, sm.key);
+      if (current && map.size) {
+        await s3.send(new PutObjectCommand({ Bucket: sm.bucket, Key: mapOrig, Body: JSON.stringify(current), ContentType: "application/json" }));
+      }
+    }
+    if (current && (map.size || (await readJson(sm.bucket, mapOrig)))) {
       await s3.send(
         new PutObjectCommand({
           Bucket: params.storyMap.bucket,

@@ -1009,6 +1009,10 @@ export const getStoryMap = async (assetId: string): Promise<StoryMapResponse> =>
 };
 
 /** Read the script again from scratch (runs in the background). */
+export const addNameFix = async (assetId: string, from: string, to: string) => {
+  await axios.post(`${API_URL}/assets/${assetId}/story-map`, { action: "addNameFix", from, to }, { headers: getAuthHeaders() });
+};
+
 export const undoNameFix = async (assetId: string, from: string) => {
   await axios.post(`${API_URL}/assets/${assetId}/story-map`, { action: "undoNameFix", from }, { headers: getAuthHeaders() });
 };

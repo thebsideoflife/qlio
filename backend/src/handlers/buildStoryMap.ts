@@ -53,28 +53,74 @@ async function loadWords(transcriptionUrl: string): Promise<Word[]> {
   return parsed.lines.flatMap((l) => l.words);
 }
 
-type NameFixEvent = { names?: string[]; undo?: string };
+type NameFixEvent = { names?: string[]; undo?: string; add?: { from: string; to: string } };
+type Spelling = { from: string; to: string };
 
-/** Find and write misheard cast names, or undo one. */
+/** The series a title belongs to (its parent), or the title itself. */
+async function seriesOf(asset: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const parentId = typeof asset.parentTitleId === "string" ? asset.parentTitleId : null;
+  if (!parentId) return asset;
+  const res = await docClient.send(new GetCommand({ TableName: TABLE_NAME, Key: { assetId: parentId } }));
+  return res.Item ?? asset;
+}
+
+/** Find and write misheard cast names, add a producer's spelling, or undo one. */
 async function runNameFixes(assetId: string, asset: Record<string, unknown>, job: NameFixEvent) {
   const url = asset.transcriptionUrl as string;
   const current = (Array.isArray(asset.nameFixes) ? asset.nameFixes : []) as NameFix[];
   const rejected = new Set((Array.isArray(asset.nameFixesRejected) ? asset.nameFixesRejected : []) as string[]);
-  let fixes: NameFix[];
+  const series = await seriesOf(asset);
+  let spellings = (Array.isArray(series.seriesNameFixes) ? series.seriesNameFixes : []) as Spelling[];
+  if (job.add) {
+    // A producer's spelling holds for the whole series (every episode picks it up)
+    const from = job.add.from.trim();
+    const to = job.add.to.trim();
+    spellings = [...spellings.filter((x) => x.from !== from), { from, to }];
+    rejected.delete(from);
+    await docClient.send(
+      new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { assetId: series.assetId as string },
+        UpdateExpression: "SET seriesNameFixes = :f, seriesNameFixesAt = :u",
+        ExpressionAttributeValues: { ":f": spellings, ":u": new Date().toISOString() },
+      }),
+    );
+  }
   if (job.undo) {
     rejected.add(job.undo);
-    fixes = current.filter((f) => f.from !== job.undo);
+    if (spellings.some((x) => x.from === job.undo)) {
+      spellings = spellings.filter((x) => x.from !== job.undo);
+      await docClient.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { assetId: series.assetId as string },
+          UpdateExpression: "SET seriesNameFixes = :f, seriesNameFixesAt = :u",
+          ExpressionAttributeValues: { ":f": spellings, ":u": new Date().toISOString() },
+        }),
+      );
+    }
+  }
+  const [, , bucket, ...rest] = url.split("/");
+  const origUrl = `s3://${bucket}/${rest.join("/").replace(/\.json$/, "")}.original.json`;
+  // Always read the untouched words, so a second run sees what the first did
+  const words = await loadWords(origUrl).catch(() => loadWords(url));
+  const countOf = (from: string) => words.filter((w) => w.value.replace(/^[^\p{L}]+/u, "").replace(/(['’]s)?[^\p{L}]*$/u, "") === from).length;
+  let fixes: NameFix[];
+  if (job.undo || job.add) {
+    fixes = current.filter((f) => !rejected.has(f.from) && !spellings.some((x) => x.from === f.from));
   } else {
-    const names = (job.names ?? []).filter(Boolean);
-    const [, , bucket, ...rest] = url.split("/");
-    const origUrl = `s3://${bucket}/${rest.join("/").replace(/\.json$/, "")}.original.json`;
-    // Always read the untouched words, so a second run sees what the first did
-    const words = await loadWords(origUrl).catch(() => loadWords(url));
+    const names = [...new Set([...(job.names ?? []), ...spellings.map((x) => x.to)].filter(Boolean))];
     const tokens = nameTokens(names);
-    const candidates = nameCandidates(words, tokens).filter((c) => !rejected.has(c.word));
+    const candidates = nameCandidates(words, tokens).filter((c) => !rejected.has(c.word) && !spellings.some((x) => x.from === c.word));
     const answers = await askForFixes({ title: String(asset.title || asset.originalName || ""), names, candidates });
     fixes = validFixes(answers, candidates, tokens);
     console.log(`[NameFixes] ${assetId}: ${candidates.length} candidates, fixes ${JSON.stringify(fixes)}`);
+  }
+  // The producer's own spellings always apply
+  for (const sp of spellings) {
+    if (rejected.has(sp.from)) continue;
+    const count = countOf(sp.from);
+    if (count) fixes.push({ from: sp.from, to: sp.to, count });
   }
   await writeNameFixes({
     transcriptionUrl: url,

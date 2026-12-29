@@ -20,3 +20,7 @@ const said = (t: string) => naturalCase(t.split(" ").map((value, i) => ({ value,
 assert.equal(said("and i think i'm done, i'll go"), "and I think I'm done, I'll go");
 assert.equal(said("i.e. it is fine"), "i.e. it is fine");
 console.log("name-fixes: 7 checks passed");
+import { soundsAlike } from "../services/cast/nameFixes";
+assert.ok(soundsAlike("Louis", "Luis") && soundsAlike("Freud", "Froy") && soundsAlike("Lewie", "Louie"));
+assert.ok(!soundsAlike("Tony", "Lou") && !soundsAlike("Chicago", "Sonia") && !soundsAlike("Mark", "Matt"));
+console.log("name-fixes: sound-alike checks passed");
