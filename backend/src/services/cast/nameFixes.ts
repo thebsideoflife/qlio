@@ -171,30 +171,39 @@ async function readJson(bucket: string, key: string): Promise<unknown | null> {
 const originalKey = (key: string) => key.replace(/\.json$/, "") + ".original.json";
 
 /**
- * Write fixes into the transcript (keeping the untouched original once) and
- * into the Story Map. With no fixes, restores the original transcript.
+ * Write the fixed transcript to a new file and return its s3:// URL (the CDN
+ * caches by path, so rewriting the same file would leave Studio on the old
+ * words while exports read the new ones). The transcription's own file is
+ * never changed; with no fixes the title goes back to it. Fixes are also
+ * written into the Story Map.
  */
 export async function writeNameFixes(params: {
-  transcriptionUrl: string;
+  /** The transcription's own file (s3://…), as transcribed. */
+  baseUrl: string;
   storyMap?: { bucket: string; key: string };
   fixes: NameFix[];
-}): Promise<void> {
-  const { bucket, key } = splitS3(params.transcriptionUrl);
-  const orig = originalKey(key);
-  const hasOriginal = await s3
-    .send(new HeadObjectCommand({ Bucket: bucket, Key: orig }))
+}): Promise<string> {
+  const { bucket, key } = splitS3(params.baseUrl);
+  // An earlier version rewrote the file in place and kept the original beside it: put it back
+  const legacy = originalKey(key);
+  const hasLegacy = await s3
+    .send(new HeadObjectCommand({ Bucket: bucket, Key: legacy }))
     .then(() => true)
     .catch(() => false);
-  if (!hasOriginal) {
-    if (!params.fixes.length) return;
-    await s3.send(new CopyObjectCommand({ Bucket: bucket, Key: orig, CopySource: `${bucket}/${encodeURIComponent(key).replace(/%2F/g, "/")}` }));
+  if (hasLegacy) {
+    await s3.send(new CopyObjectCommand({ Bucket: bucket, Key: key, CopySource: `${bucket}/${encodeURIComponent(legacy).replace(/%2F/g, "/")}` }));
   }
-  const source = await readJson(bucket, orig);
-  if (source == null) throw new Error("could not read the original transcript");
+  const source = await readJson(bucket, hasLegacy ? legacy : key);
+  if (source == null) throw new Error("could not read the transcript");
   const map = new Map(params.fixes.map((f) => [f.from, f.to]));
-  await s3.send(
-    new PutObjectCommand({ Bucket: bucket, Key: key, Body: JSON.stringify(fixJson(source, map)), ContentType: "application/json" }),
-  );
+  let url = params.baseUrl;
+  if (map.size) {
+    const fixedKey = key.replace(/[^/]+$/, "") + `names-${Date.now()}.json`;
+    await s3.send(
+      new PutObjectCommand({ Bucket: bucket, Key: fixedKey, Body: JSON.stringify(fixJson(source, map)), ContentType: "application/json" }),
+    );
+    url = `s3://${bucket}/${fixedKey}`;
+  }
   if (params.storyMap) {
     // Fixes always apply to the map as it was built (kept beside it), so an undo comes out of the map too
     const sm = params.storyMap;
@@ -217,4 +226,5 @@ export async function writeNameFixes(params: {
       );
     }
   }
+  return url;
 }

@@ -66,7 +66,10 @@ async function seriesOf(asset: Record<string, unknown>): Promise<Record<string, 
 
 /** Find and write misheard cast names, add a producer's spelling, or undo one. */
 async function runNameFixes(assetId: string, asset: Record<string, unknown>, job: NameFixEvent) {
-  const url = asset.transcriptionUrl as string;
+  // The transcription's own file: fixes always start from it
+  const base = asset.nameFixesBase as { url?: string; version?: string } | undefined;
+  const url =
+    base?.url && String(base.version ?? "") === String(asset.transcriptionVersion ?? "") ? base.url : (asset.transcriptionUrl as string);
   const current = (Array.isArray(asset.nameFixes) ? asset.nameFixes : []) as NameFix[];
   const rejected = new Set((Array.isArray(asset.nameFixesRejected) ? asset.nameFixesRejected : []) as string[]);
   const series = await seriesOf(asset);
@@ -101,9 +104,9 @@ async function runNameFixes(assetId: string, asset: Record<string, unknown>, job
     }
   }
   const [, , bucket, ...rest] = url.split("/");
-  const origUrl = `s3://${bucket}/${rest.join("/").replace(/\.json$/, "")}.original.json`;
+  const legacyUrl = `s3://${bucket}/${rest.join("/").replace(/\.json$/, "")}.original.json`;
   // Always read the untouched words, so a second run sees what the first did
-  const words = await loadWords(origUrl).catch(() => loadWords(url));
+  const words = await loadWords(legacyUrl).catch(() => loadWords(url));
   const countOf = (from: string) => words.filter((w) => w.value.replace(/^[^\p{L}]+/u, "").replace(/(['’]s)?[^\p{L}]*$/u, "") === from).length;
   let fixes: NameFix[];
   if (job.undo || job.add) {
@@ -122,8 +125,8 @@ async function runNameFixes(assetId: string, asset: Record<string, unknown>, job
     const count = countOf(sp.from);
     if (count) fixes.push({ from: sp.from, to: sp.to, count });
   }
-  await writeNameFixes({
-    transcriptionUrl: url,
+  const fixedUrl = await writeNameFixes({
+    baseUrl: url,
     storyMap: asset.storyMapStatus === "ready" ? { bucket: BUCKET, key: storyMapKey(assetId) } : undefined,
     fixes,
   });
@@ -131,8 +134,19 @@ async function runNameFixes(assetId: string, asset: Record<string, unknown>, job
     new UpdateCommand({
       TableName: TABLE_NAME,
       Key: { assetId },
-      UpdateExpression: "SET nameFixes = :f, nameFixesRejected = :r, nameFixesAt = :u, nameFixesVersion = :v",
-      ExpressionAttributeValues: { ":f": fixes, ":r": [...rejected], ":u": new Date().toISOString(), ":v": NAME_FIXES_VERSION },
+      UpdateExpression:
+        "SET nameFixes = :f, nameFixesRejected = :r, nameFixesAt = :u, nameFixesVersion = :v, transcriptionUrl = :t, nameFixesBase = :b",
+      // Only if no new transcription landed meanwhile
+      ConditionExpression: "attribute_not_exists(transcriptionVersion) OR transcriptionVersion = :tv",
+      ExpressionAttributeValues: {
+        ":f": fixes,
+        ":r": [...rejected],
+        ":u": new Date().toISOString(),
+        ":v": NAME_FIXES_VERSION,
+        ":t": fixedUrl,
+        ":b": { url, version: String(asset.transcriptionVersion ?? "") },
+        ":tv": asset.transcriptionVersion ?? null,
+      },
     }),
   );
   return { assetId, nameFixes: fixes };
