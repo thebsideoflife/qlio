@@ -136,7 +136,9 @@ async function runNameFixes(assetId: string, asset: Record<string, unknown>, job
       TableName: TABLE_NAME,
       Key: { assetId },
       UpdateExpression:
-        "SET nameFixes = :f, nameFixesRejected = :r, nameFixesAt = :u, nameFixesVersion = :v, nameFixedUrl = :t",
+        "SET nameFixes = :f, nameFixesRejected = :r, nameFixesAt = :u, nameFixesVersion = :v, nameFixedUrl = :t" +
+        // An earlier build pointed transcriptionUrl at a fixed copy; it belongs on the transcription's own file
+        (stored.includes("/names-") ? ", transcriptionUrl = :base" : ""),
       // Only if no new transcription landed meanwhile
       ConditionExpression: "attribute_not_exists(transcriptionVersion) OR transcriptionVersion = :tv",
       ExpressionAttributeValues: {
@@ -145,6 +147,7 @@ async function runNameFixes(assetId: string, asset: Record<string, unknown>, job
         ":u": new Date().toISOString(),
         ":v": NAME_FIXES_VERSION,
         ":t": fixedUrl === url ? null : fixedUrl,
+        ...(stored.includes("/names-") ? { ":base": url } : {}),
         ":tv": asset.transcriptionVersion ?? null,
       },
     }),
