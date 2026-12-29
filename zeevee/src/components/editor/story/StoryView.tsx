@@ -5,7 +5,7 @@ import { Loader2, PanelRight, Plus, Sparkles, X as CloseIcon } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { StoryMapSection } from "@/components/editor/iq-agent/StoryMapSection";
-import { getStoryMap, type StoryMap, type StoryMapResponse, type StoryUnit } from "@/services/api";
+import { getAsset, getStoryMap, type StoryMap, type StoryMapResponse, type StoryUnit } from "@/services/api";
 import {
   characterLanes,
   coverage,
@@ -177,10 +177,30 @@ export function StoryView({
   onClose: () => void;
 }) {
   const [data, setData] = useState<StoryMapResponse | null>(null);
-  const titleName = useSelector((s: RootState) => s.editor.assetName)
-    .replace(/\.[a-z0-9]{2,4}$/i, "")
-    .replace(/[_]+/g, " ")
-    .trim();
+  // "Narrative IQ: Avatar 2009": the identified title and year, else the cleaned-up file name
+  const fileName = useSelector((s: RootState) => s.editor.assetName);
+  const [identified, setIdentified] = useState<string | null>(null);
+  useEffect(() => {
+    if (!assetId) return;
+    let alive = true;
+    getAsset(assetId)
+      .then((a: { posterIdentified?: { name?: string | null; year?: string | null; confidence?: string } | null }) => {
+        const p = a?.posterIdentified;
+        if (alive && p?.name && p.confidence !== "low") setIdentified(p.year ? `${p.name} ${p.year}` : p.name);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [assetId]);
+  const titleName =
+    identified ??
+    fileName
+      .replace(/\.[a-z0-9]{2,4}$/i, "")
+      .replace(/[_]+/g, " ")
+      .replace(/\b(\d{3,4}p|\d+(\.\d+)?\s?[GM]B|hd|uhd|4k|h\.?26[45]|x26[45])\b/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
   const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [focusLane, setFocusLane] = useState<string | null>(null);
