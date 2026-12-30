@@ -9,7 +9,7 @@ import type { Segment } from "@/store/editorSlice";
 
 // Keep in lockstep with backend/src/utils/segmentRenderFingerprint.ts. Bump
 // when a Remotion bundle change alters output without changing project inputs.
-export const RENDER_PIPELINE_VERSION = 11;
+export const RENDER_PIPELINE_VERSION = 15;
 
 function stableStringify(value: unknown): string {
   return JSON.stringify(value, (_key, val) =>
@@ -60,6 +60,8 @@ export function computeSegmentRenderFingerprint(
   captionSettings: CaptionSettings,
   globalFraming: GlobalFramingSettings,
   transcriptionVersion?: string | null,
+  /** The clip this part opens with; only present when there is one, so parts without it hash as before. */
+  intro?: { key: string; durationSec: number } | null,
 ): string {
   const payload = {
     renderPipelineVersion: RENDER_PIPELINE_VERSION,
@@ -84,6 +86,7 @@ export function computeSegmentRenderFingerprint(
     // Coerce to boolean so old projects (squareTop undefined) hash identically
     // to squareTop=false — keeps the frontend and backend fingerprints in lockstep.
     squareTop: !!globalFraming.squareTop,
+    ...(intro ? { intro: { key: intro.key, durationSec: intro.durationSec } } : {}),
   };
 
   // Sort keys: caption styles come back from DynamoDB (and default merges) in

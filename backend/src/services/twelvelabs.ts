@@ -144,6 +144,9 @@ export interface AssetInfo {
   s3VideoUrl?: string;
   s3Key?: string;
   transcriptionUrl?: string;
+  transcriptionVersion?: string;
+  /** The transcript with misheard cast names fixed, when there is one. */
+  nameFixedUrl?: string;
   status?: string;
 }
 
@@ -304,6 +307,8 @@ export class TwelveLabsWrapper {
       s3VideoUrl: result.Item.s3VideoUrl,
       s3Key: result.Item.key,
       transcriptionUrl: result.Item.transcriptionUrl,
+      transcriptionVersion: result.Item.transcriptionVersion,
+      nameFixedUrl: result.Item.nameFixedUrl,
       status: result.Item.status,
     };
   }

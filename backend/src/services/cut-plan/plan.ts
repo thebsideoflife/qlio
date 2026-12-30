@@ -16,7 +16,7 @@
  *  5. Titles: a verbatim line from the scene, never reused.
  * Every number comes from the runbook's settings.
  */
-import type { CutSettings } from "../runbooks/types";
+import type { CutSettings, TitleGuide } from "../runbooks/types";
 import { isVerbatim, quoteWords, titleCase } from "../story-map/quotes";
 import type { Sentence } from "../story-map/sentences";
 import type { StoryMap, StoryUnit, UnitContribution } from "../story-map/types";
@@ -50,6 +50,8 @@ export interface CutPlan {
   dropped: Array<{ unit: string; title: string; seconds: number; why: string }>;
   trims: Array<{ start: number; end: number; why: string }>;
   storyPoints: { kept: number; total: number; analyticsApplied: boolean };
+  /** The title guide's calls, as applied. */
+  guide: { applied: boolean; droppedParts: string[]; keptParts: string[]; cliffhangersUsed: number; cliffhangers: number } | null;
   hookCoverage: { breaks: number; onHook: number; unresolved: number };
   firstHookSec: number | null;
   sweep: Array<{ perSceneCost: number; scenes: number; hookShare: number; misses: number }>;
@@ -65,6 +67,8 @@ export interface PlanInput {
   level: number;
   /** The producer's "longest scene" (seconds); the runbook adds its ±10 s. */
   longestScene?: number | null;
+  /** The title runbook's read: parts to drop, units to keep, cliffhanger lines. */
+  guide?: TitleGuide | null;
 }
 
 interface Window {
@@ -136,6 +140,15 @@ export function planCut(input: PlanInput): CutPlan {
     const i = sIndex.get(c.sentence);
     if (i !== undefined) cutBefore.set(i, c.why);
   }
+  // The title guide's cliffhanger lines: the strongest breaks there are
+  const guide = input.guide ?? null;
+  const guideStrength = new Map<number, number>();
+  for (const c of guide?.cliffhangers ?? []) {
+    const i = sIndex.get(c.sentence);
+    if (i === undefined || i === 0) continue;
+    cutBefore.set(i, c.why);
+    guideStrength.set(i, Math.max(guideStrength.get(i) ?? 0, Math.min(5, Math.max(1, c.strength))));
+  }
   const storyPointIdx = new Set<number>();
   for (const m of map.moments) if (m.storyPoint) {
     const i = sIndex.get(m.sentence);
@@ -162,10 +175,44 @@ export function planCut(input: PlanInput): CutPlan {
   const unitSec = (u: StoryUnit) => Math.max(0, u.outerEnd - u.outerStart);
   let kept = map.units.reduce((s, u) => s + unitSec(u), 0);
   const dropped: CutPlan["dropped"] = [];
+  const unitIdx = new Map(map.units.map((u, i) => [u.id, i]));
+  const mustKeep = new Set<number>();
+  for (const m of guide?.mustKeep ?? []) {
+    const i = unitIdx.get(m.unit);
+    if (i !== undefined) mustKeep.add(i);
+  }
+  // A unit holding one of the guide's cliffhanger lines stays while the cut is inside its keep range;
+  // past the range the weakest of them may go (see below), so a dense cliffhanger list can't freeze the cut
+  const cliffUnit = new Map<number, number>();
+  for (const [i, strength] of guideStrength) {
+    const ui = unitOf[i];
+    cliffUnit.set(ui, Math.max(cliffUnit.get(ui) ?? 0, strength));
+  }
+  const droppedParts: string[] = [];
+  const keptParts: string[] = [];
+  for (const part of guide?.parts ?? []) {
+    const a = unitIdx.get(part.firstUnit);
+    const b = unitIdx.get(part.lastUnit);
+    if (a === undefined || b === undefined || b < a) continue;
+    if (part.keep) {
+      keptParts.push(part.label);
+      continue;
+    }
+    let any = false;
+    for (let i = a; i <= b; i++) {
+      if (!keep[i] || mustKeep.has(i)) continue;
+      keep[i] = false;
+      kept -= unitSec(map.units[i]);
+      dropped.push({ unit: map.units[i].id, title: map.units[i].title, seconds: Math.round(unitSec(map.units[i])), why: `dropped with "${part.label}": ${part.why}` });
+      any = true;
+    }
+    if (any) droppedParts.push(part.label);
+  }
+  if (droppedParts.length) notes.push(`Following the title runbook: dropped ${droppedParts.map((p) => `"${p}"`).join(", ")}.`);
   const allowed = droppable(lvl.level);
   const candidates = map.units
     .map((u, i) => ({ u, i, c: contributionOf(u) }))
-    .filter((x) => allowed.includes(x.c) && !unitHasStoryPoint[x.i])
+    .filter((x) => keep[x.i] && allowed.includes(x.c) && !unitHasStoryPoint[x.i] && !mustKeep.has(x.i) && !cliffUnit.has(x.i))
     .sort((a, b) => CLASS_ORDER.indexOf(a.c) - CLASS_ORDER.indexOf(b.c) || a.u.strength - b.u.strength || a.u.standalone - b.u.standalone);
   // A drop must not strand a kept stretch too short to be a scene (scenes never join across a drop)
   const strands = (i: number) => {
@@ -194,12 +241,68 @@ export function planCut(input: PlanInput): CutPlan {
   }
   if (lvl.level >= 5 && kept / duration > aimShare) {
     for (const [i, u] of map.units.entries()) {
-      if (!keep[i] || unitHasStoryPoint[i] || (u.storyline ?? "A") === "A") continue;
+      if (!keep[i] || unitHasStoryPoint[i] || mustKeep.has(i) || (u.storyline ?? "A") === "A") continue;
       if (kept / duration <= aimShare) break;
       keep[i] = false;
       kept -= unitSec(u);
       dropped.push({ unit: u.id, title: u.title, seconds: Math.round(unitSec(u)), why: `outside the main storyline` });
     }
+  }
+  // Still over the level's range: supporting units, then the weakest cliffhanger units, then (with a
+  // title guide) the weakest kept part, as long as two stay. Story points and must-keeps never go.
+  if (kept / duration > lvl.max && lvl.level > 1) {
+    const extra = map.units
+      .map((u, i) => ({ u, i, c: contributionOf(u) }))
+      .filter((x) => keep[x.i] && !unitHasStoryPoint[x.i] && !mustKeep.has(x.i) && (x.c === "supporting" || (cliffUnit.has(x.i) && x.c !== "core")))
+      .sort((a, b) => (cliffUnit.get(a.i) ?? 0) - (cliffUnit.get(b.i) ?? 0) || a.u.strength - b.u.strength);
+    for (const { u, i, c } of extra) {
+      if (kept / duration <= aimShare) break;
+      if (strands(i)) continue;
+      keep[i] = false;
+      kept -= unitSec(u);
+      dropped.push({ unit: u.id, title: u.title, seconds: Math.round(unitSec(u)), why: `${c}, to reach ${lvl.name}` });
+    }
+  }
+  if (guide && kept / duration > lvl.max) {
+    const endIdx = map.units.length - 1;
+    const keptGuideParts = (guide.parts ?? [])
+      .map((p) => ({ p, a: unitIdx.get(p.firstUnit), b: unitIdx.get(p.lastUnit) }))
+      .filter((x): x is { p: TitleGuide["parts"][number]; a: number; b: number } => x.a !== undefined && x.b !== undefined && x.p.keep)
+      .filter((x) => map.units.slice(x.a, x.b + 1).some((_, k) => keep[x.a + k]));
+    if (keptGuideParts.length >= 3) {
+      const weakest = keptGuideParts
+        .filter((x) => x.b < endIdx) // never the part holding the ending
+        .sort((a, b) => a.p.pull - b.p.pull)[0];
+      if (weakest) {
+        for (let i = weakest.a; i <= weakest.b; i++) {
+          if (!keep[i] || mustKeep.has(i)) continue;
+          keep[i] = false;
+          kept -= unitSec(map.units[i]);
+          dropped.push({ unit: map.units[i].id, title: map.units[i].title, seconds: Math.round(unitSec(map.units[i])), why: `dropped with "${weakest.p.label}" (the weakest part) to reach ${lvl.name}` });
+        }
+        droppedParts.push(weakest.p.label);
+        notes.push(`Keeping every part ran over ${lvl.name}, so "${weakest.p.label}" (pull ${weakest.p.pull}/5) went too.`);
+      }
+    }
+  }
+  // Last resort, when the whole title reads as core (reality shows often do): the weakest core units go,
+  // never story points, must-keeps, strong cliffhangers or the ending
+  if (kept / duration > lvl.max && lvl.level > 1) {
+    const endingUnit = map.ending?.sentence && sIndex.has(map.ending.sentence) ? unitOf[sIndex.get(map.ending.sentence)!] : map.units.length - 1;
+    const weakCore = map.units
+      .map((u, i) => ({ u, i }))
+      .filter(({ u, i }) => keep[i] && contributionOf(u) === "core" && !unitHasStoryPoint[i] && !mustKeep.has(i) && (cliffUnit.get(i) ?? 0) < 4 && i !== endingUnit)
+      .sort((a, b) => a.u.strength - b.u.strength || (cliffUnit.get(a.i) ?? 0) - (cliffUnit.get(b.i) ?? 0) || a.u.standalone - b.u.standalone);
+    let n = 0;
+    for (const { u, i } of weakCore) {
+      if (kept / duration <= aimShare) break;
+      if (strands(i)) continue;
+      keep[i] = false;
+      kept -= unitSec(u);
+      n++;
+      dropped.push({ unit: u.id, title: u.title, seconds: Math.round(unitSec(u)), why: `the weakest core moments go to reach ${lvl.name} (strength ${u.strength})` });
+    }
+    if (n) notes.push(`Everything left was core story, so the ${n} weakest core moment${n === 1 ? "" : "s"} went to reach ${lvl.name}.`);
   }
   if (kept / duration > lvl.max + 0.02 && lvl.level > 1) {
     notes.push(`Dropping everything the level allows still keeps ${Math.round((kept / duration) * 100)}%: the rest is core story. Reaching ${lvl.name} would mean cutting story points or core units.`);
@@ -214,7 +317,7 @@ export function planCut(input: PlanInput): CutPlan {
     else runs.push([i, i]);
   }
   if (runs.length === 0) {
-    return emptyPlan(lvl, duration, dropped, notes, analyticsApplied, storyPointIdx.size);
+    return emptyPlan(lvl, duration, dropped, notes, analyticsApplied, storyPointIdx.size, guide ? { applied: true, droppedParts, keptParts, cliffhangersUsed: 0, cliffhangers: guideStrength.size } : null);
   }
   const trims: CutPlan["trims"] = [];
 
@@ -311,6 +414,7 @@ export function planCut(input: PlanInput): CutPlan {
       why = u.endsWith;
     }
     let score = kind === "hook" ? B.hook : kind === "unresolved" ? B.unitUnresolved : kind === "resolved" ? B.unitResolved : B.plain;
+    if (kind === "hook" && guideStrength.has(j)) score += guideStrength.get(j)! * (settings.guideCliffhangerBonus ?? 0);
     if (out.clean && inn.clean) score += B.onCameraCut;
     else score -= B.offCameraCutPenalty;
     if (loudEnding(out.t)) score += B.loudEnding;
@@ -323,6 +427,8 @@ export function planCut(input: PlanInput): CutPlan {
     return { kind, why, score, flags };
   };
 
+  // The producer's longest part (plus the runbook's 10 s) is a hard limit, not a preference
+  const hardMax = input.longestScene && input.longestScene > 0 ? input.longestScene + 10 : Infinity;
   const nodes: Node[] = [];
   const runStart: number[] = [];
   const runEnd: number[] = [];
@@ -335,11 +441,24 @@ export function planCut(input: PlanInput): CutPlan {
     nodes.push({ run: r, after: -1, next: a, out: sIn.t, inn: sIn.t, score: 0, kind: "plain", why: null, flags: sIn.clean ? [] : ["in on a pause, no camera cut"], leadInReason: sIn.reason });
     for (let i = a; i < b; i++) {
       const gap = S[i + 1].start - S[i].end;
-      if (gap < settings.minBreakGapSec) continue;
+      // A known cliffhanger line may come hard on the heels of the one before it (arguments run fast);
+      // any real gap between two complete sentences is enough to break there
+      const knownHook = guideStrength.has(i + 1) || cutBefore.has(i + 1);
+      // A known cliffhanger line may come hard on the heels of the one before it, but only where the
+      // picture cuts there too: otherwise the next part opens on the tail of someone else's shot
+      const cutInGap = cutIn(S[i].end - 0.3, S[i + 1].start + 0.4) !== null;
+      // Under a hard limit, any gap between two complete sentences may carry a break (a last resort
+      // so a long unbroken stretch can still be split)
+      const tight = gap < settings.minBreakGapSec;
+      if (gap < (knownHook && cutInGap && S[i].complete ? 0.04 : settings.minBreakGapSec) && !(Number.isFinite(hardMax) && S[i].complete && gap >= 0.04)) continue;
       if (!S[i].complete && gap < 1) continue; // never between two halves of one thought
       const out = outPoint(i, S[i + 1].start);
       const inn = inPoint(i + 1, out.t);
       const sc = scoreBreak(i, i + 1, out, inn);
+      if (tight && !knownHook) {
+        sc.score -= 4;
+        sc.flags = [...sc.flags, "tight break: no pause between the lines"];
+      }
       nodes.push({ run: r, after: i, next: i + 1, out: out.t, inn: Math.max(out.t, inn.t), ...sc, leadInReason: inn.reason });
     }
     const hi = b + 1 < S.length ? S[b + 1].start : duration;
@@ -355,7 +474,7 @@ export function planCut(input: PlanInput): CutPlan {
   const windows = sceneWindows(settings, input.longestScene);
   const K = windows.opening.length; // states 0..K: scene index, capped
   const windowFor = (k: number) => (k < K ? windows.opening[k] : windows.standard);
-  const solve = (perSceneCost: number) => {
+  const solve = (perSceneCost: number, hard = Number.isFinite(hardMax)) => {
     const n = nodes.length;
     const cost: number[][] = Array.from({ length: n }, () => new Array(K + 1).fill(Infinity));
     const back: Array<Array<[number, number] | null>> = Array.from({ length: n }, () => new Array(K + 1).fill(null));
@@ -379,6 +498,7 @@ export function planCut(input: PlanInput): CutPlan {
           for (let y = x + 1; y <= runEnd[r]; y++) {
             const L = nodes[y].out - startT;
             if (L <= 0) continue;
+            if (hard && L > hardMax + 0.5) break; // nodes are in time order: every later y is longer still
             const forced = y === runEnd[r];
             if (L > 2 * w.max && !forced) {
               y = runEnd[r] - 1; // too long to be a scene; only the run's end is still worth trying
@@ -404,6 +524,8 @@ export function planCut(input: PlanInput): CutPlan {
     const endNode = runEnd[runs.length - 1];
     let bestK = 0;
     for (let k = 1; k <= K; k++) if (cost[endNode][k] < cost[endNode][bestK]) bestK = k;
+    // Nothing fits under the hard limit (an unbroken stretch longer than it): plan with it as a soft limit
+    if (hard && !Number.isFinite(cost[endNode][bestK])) return solve(perSceneCost, false);
     // Walk back: a list of [startNode, endNode] scenes
     const scenes: Array<[number, number, number]> = [];
     let y = endNode;
@@ -424,7 +546,7 @@ export function planCut(input: PlanInput): CutPlan {
       if (idx < scenes.length - 1 && nodes[yy].kind === "hook") hooks++;
     });
     const breaks = Math.max(1, scenes.length - 1);
-    return { scenes, misses, hookShare: hooks / breaks };
+    return { scenes, misses, hookShare: hooks / breaks, hardLimit: hard };
   };
 
   const sweep: CutPlan["sweep"] = [];
@@ -433,10 +555,19 @@ export function planCut(input: PlanInput): CutPlan {
   for (const c of B.perSceneCostSweep) {
     const res = solve(c);
     sweep.push({ perSceneCost: c, scenes: res.scenes.length, hookShare: Math.round(res.hookShare * 100) / 100, misses: res.misses });
-    if (!best || res.misses < best.misses || (res.misses === best.misses && res.hookShare > best.hookShare + 1e-9)) {
+    const better = !best
+      ? true
+      : guide
+        ? res.hookShare > best.hookShare + 1e-9 || (Math.abs(res.hookShare - best.hookShare) <= 1e-9 && res.misses < best.misses)
+        : res.misses < best.misses || (res.misses === best.misses && res.hookShare > best.hookShare + 1e-9);
+    if (better) {
       best = res;
       bestCost = c;
     }
+  }
+
+  if (best && Number.isFinite(hardMax) && !best.hardLimit) {
+    notes.push(`No way to keep every part under ${Math.round(hardMax - 10)} s (+10): a stretch runs longer than that with no break between complete lines. Those parts are flagged.`);
   }
 
   // ---- 5. Scenes: openings, titles, report --------------------------------
@@ -508,7 +639,14 @@ export function planCut(input: PlanInput): CutPlan {
     }
   }
 
+  scenes.forEach((sc, i) => {
+    if (sc.end - sc.start > hardMax + 0.5) sc.flags.push(`over the longest-part limit: ${Math.round(sc.end - sc.start)} s`);
+    if (i < scenes.length - 1 && sc.endsOn !== "hook") sc.flags.push(`no cliffhanger: ends ${sc.endsOn === "unresolved" ? "with something left open, not right before an answer" : "on a resolved beat"}`);
+  });
+
   assignTitles(scenes, map, S, sIndex, unitOf, cutBefore, storyPointIdx);
+  let cliffhangersUsed = 0;
+  for (const i of guideStrength.keys()) if (scenes.some((sc, k) => k > 0 && sc.opening === S[i].id)) cliffhangersUsed++;
 
   const keptSeconds = scenes.reduce((s, x) => s + (x.end - x.start), 0);
   const breaks = scenes.slice(0, -1);
@@ -532,6 +670,7 @@ export function planCut(input: PlanInput): CutPlan {
     dropped,
     trims,
     storyPoints: { kept: spKept, total: storyPointIdx.size, analyticsApplied },
+    guide: guide ? { applied: true, droppedParts, keptParts, cliffhangersUsed, cliffhangers: guideStrength.size } : null,
     hookCoverage: {
       breaks: breaks.length,
       onHook: breaks.filter((s) => s.endsOn === "hook").length,
@@ -562,10 +701,11 @@ function assignTitles(
       if (i === undefined || S[i].start < sc.start - 0.05 || S[i].end > sc.end + 0.05) continue;
       if (!isVerbatim(q.text, S[i].text)) continue;
       const words = quoteWords(q.text).length;
-      if (words < 2 || words > 10) continue;
+      // Scene names stay short and punchy: at most seven words, best at three to six
+      if (words < 2 || words > 7) continue;
       let score = 0;
       if (cutBefore.has(i) || storyPointIdx.has(i)) score += 2;
-      if (words >= 3 && words <= 8) score += 1;
+      if (words >= 3 && words <= 6) score += 1;
       if (/\?$/.test(q.text.trim())) score += 0.5;
       // A title keeps ? and ! but drops a trailing full stop or comma
       options.push({ text: q.text.trim().replace(/[.,;:…]+$/, ""), score, i });
@@ -593,7 +733,7 @@ function assignTitles(
   }
 }
 
-function emptyPlan(lvl: { level: number; name: string; min: number; max: number }, duration: number, dropped: CutPlan["dropped"], notes: string[], analyticsApplied: boolean, sp: number): CutPlan {
+function emptyPlan(lvl: { level: number; name: string; min: number; max: number }, duration: number, dropped: CutPlan["dropped"], notes: string[], analyticsApplied: boolean, sp: number, guide: CutPlan["guide"]): CutPlan {
   return {
     level: lvl.level,
     levelName: lvl.name,
@@ -605,6 +745,7 @@ function emptyPlan(lvl: { level: number; name: string; min: number; max: number 
     dropped,
     trims: [],
     storyPoints: { kept: 0, total: sp, analyticsApplied },
+    guide,
     hookCoverage: { breaks: 0, onHook: 0, unresolved: 0 },
     firstHookSec: null,
     sweep: [],

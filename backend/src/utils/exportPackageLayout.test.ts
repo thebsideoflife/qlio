@@ -77,13 +77,13 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
 
   assertEqual(
     layout.rootFolder,
-    "Remembering Hayden Panettiere",
-    "root folder is the project title",
+    "Qlio_Remembering Hayden Panettiere",
+    "root folder is Qlio_ and the project title",
   );
   assertEqual(
     layout.posterFolder,
-    "Remembering Hayden Panettiere Poster Art",
-    "poster art folder",
+    "Qlio_Remembering Hayden Panettiere Artwork",
+    "artwork folder",
   );
   assertEqual(
     layout.posterFilename,
@@ -92,12 +92,12 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
   );
   assertEqual(
     layout.posterPath,
-    "Remembering Hayden Panettiere/Remembering Hayden Panettiere Poster Art/Remembering Hayden Panettiere poster.jpg",
+    "Qlio_Remembering Hayden Panettiere/Qlio_Remembering Hayden Panettiere Artwork/Remembering Hayden Panettiere poster.jpg",
     "poster path",
   );
   assertEqual(
     layout.videoFolder,
-    "Remembering Hayden Panettiere Video Scenes",
+    "Qlio_Remembering Hayden Panettiere Video Scenes",
     "video scenes folder",
   );
   assertEqual(
@@ -107,7 +107,7 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
   );
   assertEqual(
     layout.zipFilename,
-    "Remembering Hayden Panettiere.zip",
+    "Qlio_Remembering Hayden Panettiere.zip",
     "zip filename",
   );
 
@@ -123,13 +123,13 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
   );
   assertEqual(
     layout.scenes[0].videoPath,
-    "Remembering Hayden Panettiere/Remembering Hayden Panettiere Video Scenes/scene_01_Juliette_Woos_Deacon.mp4",
+    "Qlio_Remembering Hayden Panettiere/Qlio_Remembering Hayden Panettiere Video Scenes/scene_01_Juliette_Woos_Deacon.mp4",
     "scene 1 video path",
   );
   assertEqual(
     layout.scenes[0].thumbnailPath,
-    "Remembering Hayden Panettiere/scene_01_Juliette_Woos_Deacon.jpg",
-    "scene thumbnails live at package root",
+    "Qlio_Remembering Hayden Panettiere/Qlio_Remembering Hayden Panettiere Artwork/scene_01_Juliette_Woos_Deacon.jpg",
+    "scene thumbnails live in the Artwork folder",
   );
   assertEqual(
     layout.scenes[1].thumbnailFilename,
@@ -189,12 +189,12 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
   });
   assertEqual(
     localized.projectThumbnailUrl,
-    "Remembering Hayden Panettiere Poster Art/Remembering Hayden Panettiere poster.jpg",
+    "Qlio_Remembering Hayden Panettiere Artwork/Remembering Hayden Panettiere poster.jpg",
     "metadata poster path is local",
   );
   assertEqual(
     localized.scenes[0].thumbnailUrl,
-    "scene_01_Juliette_Woos_Deacon.jpg",
+    "Qlio_Remembering Hayden Panettiere Artwork/scene_01_Juliette_Woos_Deacon.jpg",
     "metadata thumbnail path is local",
   );
   assertEqual(
@@ -261,9 +261,9 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
     exportedAt: at,
     timeZone: "America/New_York",
   });
-  assertEqual(layout.zipFilename, "Untitled 2026-09-27 1542.zip", "zip name has local date-time");
-  assertEqual(layout.rootFolder, "Untitled", "root folder has no date-time");
-  assertEqual(layout.scenes[0].videoPath, "Untitled/Untitled Video Scenes/scene_01_One.mp4", "scene paths have no date-time");
+  assertEqual(layout.zipFilename, "Qlio_Untitled 2026-09-27 1542.zip", "zip name has local date-time");
+  assertEqual(layout.rootFolder, "Qlio_Untitled", "root folder has no date-time");
+  assertEqual(layout.scenes[0].videoPath, "Qlio_Untitled/Qlio_Untitled Video Scenes/scene_01_One.mp4", "scene paths have no date-time");
   assertEqual(zipTimestamp(at), "2026-09-27 1942", "no time zone falls back to UTC");
   assertEqual(zipTimestamp(at, "Not/AZone"), "2026-09-27 1942", "bad time zone falls back to UTC");
   assertEqual(zipTimestamp(new Date("2026-09-28T03:05:00Z"), "America/Los_Angeles"), "2026-09-27 2005", "local date, not UTC date");

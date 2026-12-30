@@ -346,7 +346,7 @@ export class StoryMapError extends Error {}
 type Tool = { name: string; description: string; input_schema: Record<string, unknown> };
 
 /** One forced tool call; returns its parsed input. */
-async function callTool(system: string, user: string, tool: Tool, maxTokens: number, timeoutMs: number) {
+export async function callTool(system: string, user: string, tool: Tool, maxTokens: number, timeoutMs: number) {
   const result = await sporelabsChatCompletions({
     model: STORY_MAP_MODEL,
     messages: [
@@ -451,7 +451,8 @@ export async function buildStoryMap(src: StoryMapSource): Promise<StoryMap> {
   for (let i = 0; i < tiled.units.length; i += DETAIL_BATCH) batches.push(tiled.units.slice(i, i + DETAIL_BATCH));
   const bigPicture = renderBigPicture(structure.input);
   const details = await mapLimit(batches, DETAIL_CONCURRENCY, async (batch) => {
-    try {
+    // One retry: a lost batch leaves its units with no storyline, contribution or breaks
+    for (let attempt = 1; ; attempt++) try {
       const res = await callTool(
         STORY_DETAIL_SYSTEM,
         `${facts}\n\n## The whole video\n\n${bigPicture}\n\n## The units to detail: ${batch.map((u) => u.id).join(", ")}\n\n${renderBatchScript(sentences, batch)}`,
@@ -461,7 +462,8 @@ export async function buildStoryMap(src: StoryMapSource): Promise<StoryMap> {
       );
       return { ok: true as const, input: res.input, usage: res.usage };
     } catch (err) {
-      console.warn(`[StoryMap] details for ${batch[0].id}–${batch[batch.length - 1].id} failed:`, err);
+      console.warn(`[StoryMap] details for ${batch[0].id}–${batch[batch.length - 1].id} failed (attempt ${attempt}):`, err);
+      if (attempt < 2) continue;
       return { ok: false as const, ids: batch.map((u) => u.id) };
     }
   });

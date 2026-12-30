@@ -28,7 +28,7 @@ export function CaptionDisplay({
 
   const { style } = settings;
   const activeCaption = activeCaptionAt(captions, currentTime, segmentStart);
-  if (!activeCaption) return null;
+  if (!activeCaption || !activeCaption.text) return null;
 
   return (
     <div

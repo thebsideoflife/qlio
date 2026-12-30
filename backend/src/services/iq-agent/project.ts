@@ -134,6 +134,7 @@ export async function loadProjectContext(
       ? { showInfo: asset.showInfo as Record<string, unknown> }
       : {}),
     ...(typeof asset.category === "string" ? { category: asset.category } : {}),
+    seriesId: typeof asset.parentTitleId === "string" && asset.parentTitleId ? asset.parentTitleId : assetId,
     storyMapReady: asset.storyMapStatus === "ready",
     shotsReady: asset.shotsStatus === "ready",
   };

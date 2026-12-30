@@ -75,12 +75,13 @@
   height: 20px;
 }
 
-/* 50% taller than the doubled gold lane (2.5rem → 3.75rem). Scales with the
-   viewport so Frame and Video stay the same height on laptop and monitor. */
+/* Every track (Frame, Video) is one fixed height on every screen, so the
+   timeline never grows into the player: a bigger window means a bigger video. */
 .timeline-lane {
-  height: clamp(3.75rem, 7.5vh, 6rem);
-  min-height: clamp(3.75rem, 7.5vh, 6rem);
-  max-height: clamp(3.75rem, 7.5vh, 6rem);
+  --track-h: 3.75rem;
+  height: var(--track-h);
+  min-height: var(--track-h);
+  max-height: var(--track-h);
 }
 
 .timeline-scrollbar::-webkit-scrollbar-track {

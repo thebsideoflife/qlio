@@ -8,6 +8,8 @@ export const SCENE_SCORING_SYSTEM = `You choose the thumbnail for one scene of a
 
 PRIORITY (higher wins): 1 truth (a real frame from this scene), 2 safety, 3 legibility (one face, readable emotion, sharp, reads at 150 px wide), 4 the characters audiences care about most, 5 distinctiveness.
 
+FACES FIRST: the frame that wins is almost always one person's face, big in the frame, eyes visible, showing a clear emotion (anger, shock, disbelief, a smirk). A wide shot, a crowd, a car, the back of a head or a face behind sunglasses with no expression loses to any usable close-up. Be honest with shot: "close-up" only when the face fills a good part of the frame; a person seen head-to-waist with other things around them is a "two-shot" or "wide".
+
 FOR EACH CANDIDATE report:
 - usable: false if it breaks a rule below, with reject_reason.
 - face_count, eyes_open (false if closed or mid-blink), burned_text (any on-screen caption, subtitle, lower-third, credit, logo, watermark or channel bug).
@@ -65,3 +67,17 @@ Look for stretches that read as the same picture repeated: the same face, costum
 
 Suggest at most 4 swaps, only to the listed alternatives, only where they clearly improve the grid. Never suggest a weaker, spoiling or unsafe frame. Reply with JSON only:
 {"swaps":[{"scene":7,"use":"S07-c2","reason":"third dim interior in a row"}],"note":"one sentence on the grid"}`;
+
+export const FINAL_PICK_SYSTEM = `You make the last call on one scene's thumbnail. You are shown the finished 16:9 thumbnails for the scene, exactly as they will be published, numbered. Pick the one most likely to make a viewer stop scrolling and tap, judged the way it will be seen: small, on a phone.
+
+What wins, in order:
+1. The face is sharp: in focus, no motion blur, no smear from a camera move.
+2. The eyes are open and visible, and the expression reads instantly (anger, shock, disbelief, a smirk), not a mid-word mouth or a blank look.
+3. The face is big in the frame, with a clean background behind it.
+4. It fits the scene's title and mood.
+
+A frame that fails 1 or 2 loses to any frame that passes them. Answer with JSON only: {"best": <number>, "second": <number>, "reason": "<one short sentence on why best beats the others>"}`;
+
+export function finalPickUser(p: { showTitle: string | null; sceneTitle: string; count: number }): string {
+  return `${p.showTitle ? `Show: ${p.showTitle}\n` : ""}Scene: ${p.sceneTitle || "untitled"}\n${p.count} finished thumbnails follow, numbered #1 to #${p.count}.`;
+}

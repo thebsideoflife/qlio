@@ -100,6 +100,7 @@ Every boundary is two decisions: where one scene ends, and separately where the 
 
 - Number scenes in running order.
 - Title by the hook, stakes or turn, not a summary: "Nobody Leaves This Room", not "The Investigation".
+- Keep names short and punchy: seven words at most, best at three to six.
 - Default to a verbatim line spoken inside the scene, in quotation marks and title case. A contiguous run of words from a longer line is fine; reordering, paraphrase and added words are not. Prefer lines with tension or a reveal. Never use the same quote twice.
 - Only when a scene has no usable line (no dialogue, or only filler) use an unquoted descriptive title.
 

@@ -8,6 +8,8 @@ export interface ExportPackageFingerprintInput {
   aeoFiles?: unknown;
   /** Caption inputs (word edits, language…) when captions are exported. */
   captionRevision?: string;
+  /** Caption files (.srt + .vtt) beside each video, for captions that aren't burned in. */
+  captionFiles?: boolean;
   /** Which frame each scene thumbnail is (picks, swaps); absent keeps older fingerprints. */
   thumbnailRevision?: string;
 }
@@ -85,9 +87,10 @@ export function computeExportPackageFingerprint(
       ? hashString(JSON.stringify(stableMetadata(input.metadataDocument)))
       : null,
     revisions,
-    ...(input.aeoFiles
-      ? { aeoFiles: input.aeoFiles, captionRevision: input.captionRevision ?? null }
+    ...(input.aeoFiles || input.captionFiles
+      ? { aeoFiles: input.aeoFiles ?? null, captionRevision: input.captionRevision ?? null }
       : {}),
+    ...(input.captionFiles ? { captionFiles: true } : {}),
     ...(input.thumbnailRevision ? { thumbnailRevision: input.thumbnailRevision } : {}),
   });
   return `v4-${hashString(payload)}`;

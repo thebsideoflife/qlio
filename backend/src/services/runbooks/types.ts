@@ -12,6 +12,8 @@ export type RunbookJob = (typeof RUNBOOK_JOBS)[number];
 export type RunbookScope =
   | { kind: "global" }
   | { kind: "category"; value: string }
+  /** Every episode of one show: value is the series' first title (episodes point at it with parentTitleId). */
+  | { kind: "series"; value: string }
   | { kind: "asset"; value: string };
 
 export interface RunbookVersionMeta {
@@ -44,6 +46,32 @@ export interface RunbookVersion {
   body: string;
   /** Values the code reads; partial for scoped runbooks (they override). */
   settings: Partial<CutSettings>;
+  /** A title runbook's read of this one title, which the planner follows. */
+  guide?: TitleGuide | null;
+  /** Written by the title-runbook read rather than a person. */
+  generated?: { model: string; promptVersion: string; storyMapCreatedAt: string } | null;
+}
+
+/* ---- Title guide: one title's read, in a form the planner follows ---------- */
+
+export interface TitleGuide {
+  /** Who the story is about, most important first. */
+  focus: Array<{ name: string; why: string }>;
+  /** The self-contained stretches (repo jobs, cases) or storylines, with the call on each. */
+  parts: Array<{
+    label: string;
+    /** First and last story unit (U ids). */
+    firstUnit: string;
+    lastUnit: string;
+    keep: boolean;
+    /** 1–5: how strongly it pulls a viewer on to the next part. */
+    pull: number;
+    why: string;
+  }>;
+  /** Lines a part should end right before: the next part opens on the answer. */
+  cliffhangers: Array<{ sentence: string; why: string; strength: number; text?: string; time?: number }>;
+  /** Units the cut must keep, with the reason. */
+  mustKeep: Array<{ unit: string; why: string }>;
 }
 
 /* ---- Cut settings: every number in the cut that a runbook can change ---- */
@@ -110,6 +138,10 @@ export interface CutSettings {
   };
   /** Over-the-window allowance for a hook in Scenes 1–3. */
   openingHookOverrunSec: number;
+  /** Keep level this runbook uses when the producer hasn't picked one (overrides the Story Map's suggestion). */
+  defaultLevel?: number;
+  /** Extra score per strength point (1–5) of a title guide's cliffhanger line. */
+  guideCliffhangerBonus?: number;
 }
 
 export interface ResolvedRunbook {
@@ -117,12 +149,14 @@ export interface ResolvedRunbook {
   settings: CutSettings;
   /** Text for the agent, most general first. */
   body: string;
+  /** The most specific runbook's title guide, if one applies. */
+  guide: TitleGuide | null;
   /** Which runbooks and versions made this, for stamping runs. */
   stamp: Array<{ id: string; name: string; version: number; scope: RunbookScope }>;
 }
 
 export function scopeLabel(scope: RunbookScope): string {
-  return scope.kind === "global" ? "Everything" : scope.kind === "category" ? `Kind: ${scope.value}` : `Asset ${scope.value}`;
+  return scope.kind === "global" ? "Everything" : scope.kind === "category" ? `Kind: ${scope.value}` : scope.kind === "series" ? `Series ${scope.value}` : `Asset ${scope.value}`;
 }
 
 export function stampLabel(stamp: ResolvedRunbook["stamp"]): string {

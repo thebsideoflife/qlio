@@ -216,6 +216,8 @@ type CachedSegmentFields = {
   tags?: ParsedSegmentMetadata["tags"];
   thumbnailKey?: string;
   thumbnailVersion?: number;
+  /** Only the flags matter here: "human review:" marks a producer's own pick. */
+  thumbnailPick?: { flags?: string[] };
   aeo?: StoredAeoMetadata;
 };
 
@@ -326,7 +328,10 @@ export function computeMissingMetadataOptions(
 
   if (
     options.includeThumbnails !== false &&
-    (!cached?.thumbnailKey || (cached.thumbnailVersion ?? 1) < THUMBNAIL_PICK_VERSION)
+    (!cached?.thumbnailKey ||
+      // A newer picker re-picks, except where a producer chose the frame themselves
+      ((cached.thumbnailVersion ?? 1) < THUMBNAIL_PICK_VERSION &&
+        !cached.thumbnailPick?.flags?.some((f) => f.startsWith("human review:"))))
   ) {
     missing.includeThumbnails = true;
     hasMissing = true;

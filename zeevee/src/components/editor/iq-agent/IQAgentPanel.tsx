@@ -26,6 +26,8 @@ import { cn } from "@/lib/utils";
 import { AgentThread } from "./AgentThread";
 import { BriefControls } from "./BriefControls";
 import { StoryCard } from "./StoryCard";
+import { RoughBreaksCard } from "./RoughBreaksCard";
+import { NameFixesNote } from "./NameFixesNote";
 import { useStoryContext } from "@/hooks/useStoryContext";
 import { stampLabelOf } from "@/lib/runbooks";
 import { Link } from "react-router-dom";
@@ -79,6 +81,7 @@ export function IQAgentPanel({
   onAutoFrameChange,
   targetAspectRatio,
   onPlatformChange,
+  onSeek,
   onOpenStory,
 }: IQAgentPanelProps) {
   const dispatch = useDispatch();
@@ -190,6 +193,13 @@ export function IQAgentPanel({
           {/* --- Inputs --------------------------------------------------- */}
           <div className="space-y-5">
             <StoryCard ctx={storyCtx} onOpenStory={() => onOpenStory?.()} disabled={agent.isRunning} />
+            <RoughBreaksCard
+              projectId={projectId}
+              cuts={storyCtx.story?.shots?.cuts}
+              disabled={agent.isRunning}
+              onSeek={onSeek}
+            />
+            <NameFixesNote assetId={assetId} ready={storyCtx.story?.status === "ready"} fixes={storyCtx.story?.nameFixes} onChanged={storyCtx.refresh} />
             <BriefControls
               disabled={agent.isRunning}
               savedInputs={savedInputs}

@@ -1,3 +1,4 @@
+import { parseIntroClip } from "@/lib/introClip";
 import { useState, useEffect, useCallback } from "react";
 import { pendingProjectTitle } from "@/lib/projectTitleSave";
 import { useDispatch, useSelector } from "react-redux";
@@ -5,6 +6,7 @@ import type { RootState } from "@/store/store";
 import {
   setSegments,
   setProjectMetadata,
+  setIntroClip,
   setTranscriptWords,
   setCaptionSettings,
   setCaptionLanguageMeta,
@@ -257,6 +259,8 @@ export function useProjectData(projectId: string | undefined) {
       if (project.activeRenderJobId) {
         setActiveRenderJobId(project.activeRenderJobId);
       }
+
+      dispatch(setIntroClip(parseIntroClip(project.introClip, projectId ?? "")));
 
       dispatch(
         setProjectMetadata({

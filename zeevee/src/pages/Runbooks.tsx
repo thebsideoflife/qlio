@@ -16,9 +16,11 @@ import {
   type RunbookEntry,
   type RunbookScope,
   type RunbookVersion,
+  rewriteTitleRunbook,
+  type TitleGuide,
 } from "@/services/api";
 
-const SCOPE_ORDER = { global: 0, category: 1, asset: 2 } as const;
+const SCOPE_ORDER = { global: 0, category: 1, series: 2, asset: 3 } as const;
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -40,6 +42,10 @@ function SettingsSummary({ s }: { s: Partial<CutSettings> }) {
     rows.push(["Keep levels", s.keepLevels.map((l) => `${l.name} ${Math.round(l.min * 100)}–${Math.round(l.max * 100)}%`).join(" · ")]);
   if (s.suggestedLevel)
     rows.push(["Suggested level", Object.entries(s.suggestedLevel).map(([k, v]) => `${k} ${v}`).join(" · ")]);
+  if (typeof s.defaultLevel === "number") rows.push(["Keep level", `Level ${s.defaultLevel} unless the producer picks another`]);
+  const bs = s.breakScores as { hook?: number } | undefined;
+  if (typeof s.guideCliffhangerBonus === "number" || (bs?.hook ?? 0) > 10)
+    rows.push(["Cliffhangers", "Every part should end right before an answer; a real cliffhanger outranks hitting the length"]);
   if (!rows.length) return <p className="text-sm text-muted-foreground">No settings of its own; it uses the general runbook's.</p>;
   return (
     <dl className="grid grid-cols-[180px_1fr] gap-x-4 gap-y-2 text-sm">
@@ -192,6 +198,21 @@ export default function Runbooks() {
       setBusy(false);
     }
   };
+  const [notice, setNotice] = useState<string | null>(null);
+  const rewrite = async (assetId: string) => {
+    if (!assetId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await rewriteTitleRunbook(assetId);
+      setNotice("Rewriting this title's runbook from its script. It takes a minute or two; reload to see the new version.");
+    } catch (e) {
+      setError(runbookError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
 
   return (
     <div className="mx-auto flex w-full max-w-7xl gap-8 px-6 py-8">
@@ -227,6 +248,7 @@ export default function Runbooks() {
 
       <main className="min-w-0 flex-1 space-y-5">
         {error && <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm">{error}</p>}
+        {notice && <p className="rounded-lg border border-border bg-muted/40 px-4 py-2 text-sm">{notice}</p>}
 
         {creating ? (
           <section className="space-y-4">
@@ -293,6 +315,11 @@ export default function Runbooks() {
                       Switch off
                     </Button>
                   )}
+                  {entry.scope.kind === "asset" && (
+                    <Button variant="ghost" onClick={() => void rewrite(entry.scope.kind === "asset" ? entry.scope.value : "")} disabled={busy}>
+                      Rewrite from the script
+                    </Button>
+                  )}
                   <Button onClick={startEdit}>Edit</Button>
                 </div>
               )}
@@ -328,6 +355,7 @@ export default function Runbooks() {
               </section>
             ) : (
               <>
+                {version.guide && <GuideView guide={version.guide} />}
                 <section className="space-y-3 rounded-xl border border-border p-5">
                   <h3 className="text-sm font-semibold">Settings the cut uses</h3>
                   <SettingsSummary s={version.settings} />
@@ -361,6 +389,55 @@ export default function Runbooks() {
         )}
       </main>
     </div>
+  );
+}
+
+/** One title's read: who it's about, the parts kept and dropped, and where parts end. */
+function GuideView({ guide }: { guide: TitleGuide }) {
+  return (
+    <section className="space-y-4 rounded-xl border border-border p-5 text-sm">
+      <h3 className="text-sm font-semibold">This title's read</h3>
+      {guide.focus.length > 0 && (
+        <p>
+          <span className="text-muted-foreground">About: </span>
+          {guide.focus.map((f) => f.name).join(", ")}
+        </p>
+      )}
+      <div className="space-y-1.5">
+        <h4 className="font-medium">Parts</h4>
+        <ul className="space-y-1">
+          {guide.parts.map((p) => (
+            <li key={`${p.firstUnit}-${p.label}`} className={p.keep ? "" : "text-muted-foreground line-through decoration-1"}>
+              <span className="font-medium">{p.label}</span> ({p.firstUnit}–{p.lastUnit}, pull {p.pull}/5){p.keep ? "" : ", dropped"}: {p.why}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="space-y-1.5">
+        <h4 className="font-medium">Where parts end ({guide.cliffhangers.length})</h4>
+        <p className="text-xs text-muted-foreground">Each part ends right before one of these lines; the next part opens on it.</p>
+        <ul className="space-y-1">
+          {guide.cliffhangers.map((c) => (
+            <li key={c.sentence}>
+              <span className="tabular-nums text-muted-foreground">{c.time != null ? mmss(c.time) : c.sentence}</span>{" "}
+              {c.text ? <q>{c.text}</q> : c.sentence} <span className="text-muted-foreground">({"●".repeat(c.strength)}{"○".repeat(5 - c.strength)}) {c.why}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {guide.mustKeep.length > 0 && (
+        <div className="space-y-1.5">
+          <h4 className="font-medium">Must keep</h4>
+          <ul className="space-y-1">
+            {guide.mustKeep.map((m) => (
+              <li key={m.unit}>
+                <span className="text-muted-foreground">{m.unit}</span> {m.why}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 

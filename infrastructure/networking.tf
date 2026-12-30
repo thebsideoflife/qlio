@@ -3,7 +3,7 @@ resource "aws_apigatewayv2_api" "main" {
   protocol_type = "HTTP"
   cors_configuration {
     allow_origins  = ["*"]
-    allow_methods  = ["GET", "POST", "OPTIONS", "PATCH", "DELETE"]
+    allow_methods  = ["GET", "POST", "OPTIONS", "PATCH", "DELETE", "PUT"]
     allow_headers  = ["*"]
     expose_headers = ["ETag"]
   }

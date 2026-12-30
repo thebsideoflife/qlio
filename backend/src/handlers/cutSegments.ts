@@ -21,6 +21,7 @@ import {
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { renderMediaOnLambda } from "@remotion/lambda/client";
+import { introForSegment } from "../utils/introClip";
 import type { AwsRegion } from "@remotion/lambda";
 import { spawn } from "child_process";
 import { createWriteStream, promises as fs } from "fs";
@@ -88,22 +89,6 @@ interface SegmentRender {
 // ---------------------------------------------------------------------------
 // FFmpeg helpers (pattern from splitVideo.ts)
 // ---------------------------------------------------------------------------
-
-async function downloadFromS3(
-  bucket: string,
-  key: string,
-  localPath: string,
-): Promise<void> {
-  console.log(`Downloading s3://${bucket}/${key} to ${localPath}`);
-  const response = await s3Client.send(
-    new GetObjectCommand({ Bucket: bucket, Key: key }),
-  );
-  if (!response.Body) throw new Error("Empty response body from S3");
-  const writeStream = createWriteStream(localPath);
-  await pipeline(response.Body as Readable, writeStream);
-  const stats = await fs.stat(localPath);
-  console.log(`Downloaded ${stats.size} bytes`);
-}
 
 const DEFAULT_SOURCE_ASPECT = 16 / 9;
 
@@ -339,6 +324,8 @@ export const handler: Handler<
     globalFraming,
     outputFormat,
     compositionId,
+    introClip,
+    introFirstSegmentId,
   } = job;
 
   if (!Array.isArray(jobSegments) || jobSegments.length === 0) {
@@ -424,8 +411,13 @@ export const handler: Handler<
   const { bucket, key } = parseS3Uri(sourceS3Uri);
   const tmpDir = `/tmp/${jobId}`;
   await fs.mkdir(tmpDir, { recursive: true });
-  const inputPath = path.join(tmpDir, "source.mp4");
-  await downloadFromS3(bucket, key, inputPath);
+  // Read the source straight from S3: FFmpeg seeks to each part with range
+  // requests, so a feature-length master never has to fit on the Lambda's disk
+  const inputPath = await getSignedUrl(
+    s3Client,
+    new GetObjectCommand({ Bucket: bucket, Key: key }),
+    { expiresIn: 6 * 3600 },
+  );
 
   let sourceAspect = DEFAULT_SOURCE_ASPECT;
   let sourceFps: number | undefined;
@@ -510,6 +502,16 @@ export const handler: Handler<
       return event.worker ? [] : undefined;
     }
 
+    // The intro clip, once: a signed link Remotion can read for a week (renders retry)
+    let introUrl: string | null = null;
+    if (introClip?.key) {
+      introUrl = await getSignedUrl(
+        s3Client,
+        new GetObjectCommand({ Bucket: MEDIA_BUCKET, Key: introClip.key }),
+        { expiresIn: 604800 },
+      );
+    }
+
     // 4. Kick off Remotion renders per clip
     console.log(`Starting ${segments.length} Remotion renders`);
     const segmentRenders: SegmentRender[] = await Promise.all(
@@ -573,6 +575,10 @@ export const handler: Handler<
             globalFraming,
             sourceAspect,
             sourceFps,
+            ...(() => {
+              const intro = introForSegment(introClip, segment.id, introFirstSegmentId);
+              return intro && introUrl ? { intro: { url: introUrl, durationSec: intro.durationSec } } : {};
+            })(),
           },
           codec: outputFormat === "webm" ? "vp8" : "h264",
           outName,

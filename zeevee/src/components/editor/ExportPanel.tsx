@@ -1,3 +1,6 @@
+import { YouTubePublishButton } from "./YouTubePublishDialog";
+import { IntroClipControl } from "./IntroClipControl";
+import { firstSegmentIdOf, introForSegment } from "@/lib/introClip";
 import {
   useState,
   useEffect,
@@ -17,6 +20,7 @@ import {
   setSegmentMetadata,
   setProjectThumbnailUrl,
   markSynced,
+  updateSegmentTitle,
 } from "@/store/editorSlice";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -52,6 +56,7 @@ import {
   Save,
   RefreshCw,
   Sparkles,
+  Pencil,
 } from "lucide-react";
 import { cn, formatSegmentLabel } from "@/lib/utils";
 import {
@@ -119,6 +124,8 @@ interface AeoFlags {
   videoSitemap: boolean;
   contentRating: boolean;
 }
+
+type CaptionDelivery = "burned" | "files" | "both";
 
 const DEFAULT_AEO_FLAGS: AeoFlags = {
   seriesEpisode: true,
@@ -202,15 +209,46 @@ function formatSceneDuration(seconds: number): string {
 export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
   const dispatch = useDispatch();
   const segments = useSelector((state: RootState) => state.editor.segments);
-  const captionSettings = useSelector(
+  const studioCaptionSettings = useSelector(
     (state: RootState) => state.editor.captionSettings,
   );
+  // How captions are delivered: burned into the video, as caption files beside
+  // it, or both. Remembered per cut in this browser.
+  const deliveryKey = `qlio.captionDelivery.${projectId}`;
+  const [captionDelivery, setCaptionDeliveryState] = useState<CaptionDelivery>(() => {
+    try {
+      const v = localStorage.getItem(deliveryKey);
+      if (v === "burned" || v === "files" || v === "both") return v;
+    } catch {
+      /* default below */
+    }
+    return "burned";
+  });
+  const setCaptionDelivery = useCallback(
+    (v: CaptionDelivery) => {
+      setCaptionDeliveryState(v);
+      try {
+        localStorage.setItem(deliveryKey, v);
+      } catch {
+        /* per-browser convenience only */
+      }
+    },
+    [deliveryKey],
+  );
+  // Renders follow the choice: no burned-in captions when they go out as files
+  const captionSettings = useMemo(
+    () => ({ ...studioCaptionSettings, enabled: captionDelivery !== "files" }),
+    [studioCaptionSettings, captionDelivery],
+  );
+  const captionFiles = captionDelivery !== "burned";
   const globalFraming = useSelector(
     (state: RootState) => state.editor.globalFraming,
   );
   const transcriptionVersion = useSelector(
     (state: RootState) => state.editor.transcriptionVersion,
   );
+  const introClip = useSelector((state: RootState) => state.editor.introClip);
+  const introFirstSegmentId = useMemo(() => firstSegmentIdOf(segments), [segments]);
   const lastSegmentRenders = useSelector(
     (state: RootState) => state.editor.lastSegmentRenders,
   );
@@ -657,7 +695,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
         const includedSegmentIds = downloads
           ? downloads.filter((item) => item.status === "completed").map((item) => item.segmentId)
           : Array.from(selectedSegmentIds);
-        setPackageSelectionKey([...includedSegmentIds].sort().join("\0"));
+        setPackageSelectionKey(`${[...includedSegmentIds].sort().join("\0")}|${captionFiles ? "files" : ""}`);
         if (!downloads && includedSegmentIds.some((id) => {
           const segment = segments.find((item) => item.id === id);
           const cached = cachedRenderMap.get(id);
@@ -668,6 +706,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
               captionSettings,
               globalFraming,
               transcriptionVersion,
+              introForSegment(introClip, segment.id, introFirstSegmentId),
             ),
           );
         })) {
@@ -682,6 +721,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
           metadataDocument: metadataEnabled
             ? buildMetadataDocument(new Set(includedSegmentIds))
             : null,
+          captionFiles,
           aeoFiles:
             metadataEnabled && aeoEnabled
               ? {
@@ -726,6 +766,9 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
     },
     [
       projectId,
+      captionFiles,
+      introClip,
+      introFirstSegmentId,
       projectTitle,
       selectedSegmentIds,
       segments,
@@ -790,11 +833,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
     const cached = cachedRenderMap.get(s.id);
     if (!cached?.url) return false;
     const hash = computeSegmentRenderFingerprint(
-      s,
-      captionSettings,
-      globalFraming,
-      transcriptionVersion,
-    );
+              s,
+              captionSettings,
+              globalFraming,
+              transcriptionVersion,
+              introForSegment(introClip, s.id, introFirstSegmentId),
+            );
     return !isSegmentRenderStale(cached, hash);
   });
   const selectedSegments = segments.filter((segment) => selectedSegmentIds.has(segment.id));
@@ -803,11 +847,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
     return !!cached?.url && isSegmentRenderStale(
       cached,
       computeSegmentRenderFingerprint(
-        segment,
-        captionSettings,
-        globalFraming,
-        transcriptionVersion,
-      ),
+              segment,
+              captionSettings,
+              globalFraming,
+              transcriptionVersion,
+              introForSegment(introClip, segment.id, introFirstSegmentId),
+            ),
     );
   }).length;
   const selectedUnrenderedCount = selectedSegments.filter(
@@ -817,7 +862,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
   const allSelectedRenderedAndFresh =
     hasAnySelection && selectedSegments.length === selectedSegmentIds.size &&
     selectedNeedingRenderCount === 0;
-  const currentSelectionKey = [...selectedSegmentIds].sort().join("\0");
+  const currentSelectionKey = `${[...selectedSegmentIds].sort().join("\0")}|${captionFiles ? "files" : ""}`;
   const folderMatchesSelection = packageSelectionKey === currentSelectionKey;
 
   // Initialize selection when project changes (not on segment updates)
@@ -1087,11 +1132,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
               );
               return !!segment && selectedSegmentIds.has(item.segmentId) &&
                 item.contentHash === computeSegmentRenderFingerprint(
-                  segment,
-                  captionSettings,
-                  globalFraming,
-                  transcriptionVersion,
-                );
+              segment,
+              captionSettings,
+              globalFraming,
+              transcriptionVersion,
+              introForSegment(introClip, segment.id, introFirstSegmentId),
+            );
             });
           if (
             jobId &&
@@ -1130,7 +1176,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
       cancelled = true;
       if (timeoutId) clearTimeout(timeoutId);
     };
-  }, [pollingJobId, dispatch]);
+  }, [pollingJobId, dispatch, introClip, introFirstSegmentId]);
 
   useEffect(() => {
     return () => {
@@ -1390,11 +1436,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
       const cached = cachedRenderMap.get(seg.id);
       const isSelected = selectedSegmentIds.has(seg.id);
       const contentHash = computeSegmentRenderFingerprint(
-        seg,
-        captionSettings,
-        globalFraming,
-        transcriptionVersion,
-      );
+              seg,
+              captionSettings,
+              globalFraming,
+              transcriptionVersion,
+              introForSegment(introClip, seg.id, introFirstSegmentId),
+            );
       const isStale = isSegmentRenderStale(cached, contentHash);
 
       let renderStatus: "pending" | "rendering" | "completed" | "failed" =
@@ -1412,13 +1459,15 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
       }
 
       const durationSec = Math.max(0, seg.endTime - seg.startTime);
+      // The intro clip is part of this part's file: say so, with the length the file will have
+      const intro = introForSegment(introClip, seg.id, introFirstSegmentId);
 
       return {
         id: seg.id,
         label: seg.title,
         index: index + 1,
         description: seg.description,
-        duration: formatSceneDuration(durationSec),
+        duration: intro ? `${formatSceneDuration(durationSec + intro.durationSec)} with intro` : formatSceneDuration(durationSec),
         isSelected,
         renderStatus,
         downloadUrl,
@@ -1429,6 +1478,8 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
     });
   }, [
     segments,
+    introClip,
+    introFirstSegmentId,
     segmentDownloads,
     cachedRenderMap,
     selectedSegmentIds,
@@ -1466,6 +1517,8 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
           Choose scenes and export settings, then render your microseries.
         </p>
       </header>
+
+      <IntroClipControl projectId={projectId} disabled={isProcessing || agentRunning} />
 
       {clientOutdated && (
         <div className="shrink-0 flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
@@ -2138,6 +2191,25 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
                 <Separator />
 
                 <ConfigSection
+                  title="Captions"
+                  subtitle="Burned into the picture, or as .srt and .vtt files beside each video"
+                >
+                  <RadioGroup
+                    name="caption-delivery"
+                    value={captionDelivery}
+                    onChange={(v) => setCaptionDelivery(v as CaptionDelivery)}
+                    options={[
+                      { value: "burned", label: "Burned into the video" },
+                      { value: "files", label: "Caption files only (clean video)" },
+                      { value: "both", label: "Both" },
+                    ]}
+                    disabled={isProcessing}
+                  />
+                </ConfigSection>
+
+                <Separator />
+
+                <ConfigSection
                   title="Video Format"
                   trailing={
                     <span className="text-[10px] font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
@@ -2264,6 +2336,13 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
                     : "Prepare folder"}
                 </Button>
               )}
+            {allSelectedRenderedAndFresh && !isProcessing && (
+              <YouTubePublishButton
+                projectId={projectId}
+                segmentIds={[...selectedSegmentIds]}
+                disabled={agentRunning}
+              />
+            )}
             {!isProcessing && (
               <Button
                 size="sm"
@@ -2548,9 +2627,7 @@ function MetadataSceneCard({
 
         <div className="min-w-0 flex-1 space-y-1.5">
           {includeTitles && (
-            <p className="text-sm font-semibold leading-snug">
-              {formatSegmentLabel(index, segmentTitle)}
-            </p>
+            <EditableSceneTitle segmentId={segmentId} index={index} title={segmentTitle} />
           )}
           {showLine && (
             <p className="text-[11px] text-muted-foreground">{showLine}</p>
@@ -3248,5 +3325,48 @@ function RadioGroup<T extends string>({
         );
       })}
     </div>
+  );
+}
+
+/** The scene's name, edited in place: click, type, Enter (Esc cancels). */
+function EditableSceneTitle({ segmentId, index, title }: { segmentId: string; index: number; title: string }) {
+  const dispatch = useDispatch();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(title);
+  const save = () => {
+    const next = draft.replace(/\s+/g, " ").trim();
+    if (next && next !== title) dispatch(updateSegmentTitle({ id: segmentId, title: next }));
+    setEditing(false);
+  };
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") save();
+          if (e.key === "Escape") setEditing(false);
+        }}
+        aria-label={`Name of scene ${index + 1}`}
+        className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm font-semibold leading-snug focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setDraft(title);
+        setEditing(true);
+      }}
+      title="Rename this scene"
+      className="group -mx-1 block w-full rounded px-1 text-left text-sm font-semibold leading-snug hover:bg-muted"
+    >
+      {formatSegmentLabel(index, title)}
+      <Pencil className="ml-1.5 inline h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100" />
+    </button>
   );
 }

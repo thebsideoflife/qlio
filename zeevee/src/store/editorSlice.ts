@@ -1,3 +1,4 @@
+import type { IntroClip } from "@/lib/introClip";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type {
   CaptionSettings,
@@ -28,6 +29,8 @@ import {
   holdCaptions,
   splitEditedWord,
   wordEditKey,
+  distinctWordTimings,
+  naturalCase,
 } from "@/remotion/captionGrouping";
 import { isOriginalCaptionLanguage } from "@/lib/transcript";
 import { reanchorKeyframesToTimeline } from "@/lib/timelineKeyframes";
@@ -78,6 +81,8 @@ interface EditorState {
   captionSettings: CaptionSettings;
   originalLanguage: string | null;
   transcriptionVersion: string | null;
+  /** The clip played before the cut's parts; saved straight to the project, not by autosave. */
+  introClip: IntroClip | null;
   transcriptionStatus: "pending" | "ready" | "failed" | null;
   translations: Record<string, string>;
   // Framing state
@@ -175,6 +180,7 @@ const initialState: EditorState = {
   captionSettings: DEFAULT_CAPTION_SETTINGS,
   originalLanguage: null,
   transcriptionVersion: null,
+  introClip: null,
   transcriptionStatus: null,
   translations: {},
   // Framing state
@@ -218,9 +224,10 @@ const regroupOriginalCaptions = (state: EditorState) => {
   state.transcriptWords = [
     ...state.sourceWords.map((word) => {
       const key = wordEditKey(word);
-      const edit = Object.prototype.hasOwnProperty.call(wordEdits, key)
-        ? wordEdits[key]
-        : undefined;
+      // An edit saved under the key a run of same-timed words used to share still applies to its first word
+      const legacyKey = (word as { legacyKey?: string }).legacyKey;
+      const has = (k: string | undefined) => k !== undefined && Object.prototype.hasOwnProperty.call(wordEdits, k);
+      const edit = has(key) ? wordEdits[key] : has(legacyKey) ? wordEdits[legacyKey!] : undefined;
       const estimated = !!edit && typeof edit === "object" && !!edit.estimated;
       return { ...editedWord(word, edit), key, ...(estimated ? { estimated } : {}) };
     }),
@@ -468,6 +475,10 @@ export const editorSlice = createSlice({
       if (action.payload.assetId !== undefined) {
         state.assetId = action.payload.assetId;
       }
+    },
+    // Saved immediately through the intro-clip API, not the autosave, so no markEdited.
+    setIntroClip: (state, action: PayloadAction<IntroClip | null>) => {
+      state.introClip = action.payload;
     },
     // Saved immediately via saveProjectTitle, not the autosave, so no markEdited.
     updateProjectTitle: (state, action: PayloadAction<string>) => {
@@ -746,16 +757,10 @@ export const editorSlice = createSlice({
 
     // Caption actions
     setTranscriptWords: (state, action: PayloadAction<CaptionWord[]>) => {
-      // Dedupe words by timestamp (can happen from chunk overlap in long videos)
-      const seen = new Set<string>();
-      const dedupedWords = action.payload.filter((word) => {
-        const key = `${word.start}-${word.end}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-
-      state.sourceWords = dedupedWords;
+      // Exact duplicates (chunk overlap) go; words with no duration or a shared
+      // timing get their own, so every word can be edited (same as the export)
+      // Shouted lines come back in capitals; captions show them in sentence case
+      state.sourceWords = naturalCase(distinctWordTimings(action.payload));
       // Applies the word edits too.
       regroupOriginalCaptions(state);
     },
@@ -1386,6 +1391,7 @@ export const {
   setSegments,
   setProjectMetadata,
   updateProjectTitle,
+  setIntroClip,
   selectSegment,
   updateSegmentTitle,
   updateSegmentTime,

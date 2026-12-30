@@ -207,16 +207,128 @@ export function separateTypedWords(
   return out ?? wordEdits;
 }
 
+/**
+ * Transcription writes shouted lines in capitals ("PUT IT DOWN NOW"); captions
+ * never should. A run of all-capital words becomes sentence case: lowercase,
+ * with a capital at the start of a sentence and on "I". A short all-capital
+ * word on its own (FBI, DMV) is an acronym and stays. Only the text changes,
+ * never the timing, so edit keys are unaffected.
+ *
+ * Shared by the editor and the export: change both copies together.
+ */
+export function naturalCase<W extends GroupableWord>(words: readonly W[]): W[] {
+  const letters = (v: string) => v.replace(/[^\p{L}]/gu, "");
+  const isCaps = (v: string) => {
+    const l = letters(v);
+    return l.length > 0 && l === l.toUpperCase() && l !== l.toLowerCase();
+  };
+  const out = words.map((w) => ({ ...w }));
+  const endsSentence = (v: string) => /[.!?…]["'”’)\]]*$/u.test(v.trim());
+  for (let i = 0; i < out.length; ) {
+    if (!isCaps(out[i].value)) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < out.length && isCaps(out[j + 1].value)) j++;
+    const run = out.slice(i, j + 1);
+    const longest = Math.max(...run.map((w) => letters(w.value).length));
+    // One short capital word among normal ones is an acronym, or just "I"/"A"
+    const convert = run.length >= 2 ? longest >= 2 : longest >= 5;
+    if (convert) {
+      for (let k = i; k <= j; k++) {
+        const lower = out[k].value.toLowerCase();
+        const sentenceStart = k === 0 || endsSentence(out[k - 1].value);
+        const isI = /^i(['’](m|ll|ve|d))?\b/u.test(lower.replace(/^[^\p{L}]+/u, ""));
+        out[k].value = sentenceStart || isI ? lower.replace(/\p{L}/u, (c) => c.toUpperCase()) : lower;
+      }
+    }
+    i = j + 1;
+  }
+  // Transcription sometimes writes the pronoun lowercase ("i think", "i'm"); it is always "I"
+  for (const w of out) {
+    const m = /^([^\p{L}]*)i(['’](?:m|ll|ve|d))?([^\p{L}'’]*)$/u.exec(w.value);
+    if (m) w.value = `${m[1]}I${m[2] ?? ""}${m[3]}`;
+  }
+  return out;
+}
+
+/**
+ * Every word with its own timing: transcription sometimes gives words no
+ * duration ("One of the" all at 67.08–67.08) or the same start and end as a
+ * neighbour. Those share one edit key, so an edit can't reach them (or lands
+ * on the wrong one). Exact duplicates (same timing and text, from chunk
+ * overlap) are dropped; the rest of each such run is spread across the gap
+ * before the next word. Words that already have their own timing are
+ * untouched, so their saved edits keep their keys. The first word of a run
+ * keeps its old key as `legacyKey`, so an edit saved under it still applies.
+ *
+ * Shared by the editor and the export: change both copies together.
+ */
+export function distinctWordTimings<W extends GroupableWord>(words: readonly W[]): Array<W & { legacyKey?: string }> {
+  const round = (t: number) => Math.round(t * 1000) / 1000;
+  const sorted = [...words].sort((a, b) => a.start - b.start || a.end - b.end);
+  // Exact duplicates go
+  const unique: W[] = [];
+  const exact = new Set<string>();
+  for (const w of sorted) {
+    const id = `${wordEditKey(w)}|${w.value}`;
+    if (exact.has(id)) continue;
+    exact.add(id);
+    unique.push(w);
+  }
+  const keyCount = new Map<string, number>();
+  for (const w of unique) keyCount.set(wordEditKey(w), (keyCount.get(wordEditKey(w)) ?? 0) + 1);
+  const needsTiming = (w: W) => !(w.end > w.start) || (keyCount.get(wordEditKey(w)) ?? 0) > 1;
+
+  const out: Array<W & { legacyKey?: string }> = [];
+  const used = new Set<string>();
+  let lastEnd = -Infinity;
+  for (let i = 0; i < unique.length; ) {
+    const w = unique[i];
+    if (!needsTiming(w)) {
+      out.push(w);
+      used.add(wordEditKey(w));
+      lastEnd = Math.max(lastEnd, w.end);
+      i++;
+      continue;
+    }
+    // The run of words that need their own timing
+    let j = i;
+    while (j + 1 < unique.length && needsTiming(unique[j + 1]) && unique[j + 1].start <= unique[j].end + 0.001) j++;
+    const runStart = Math.max(w.start, Number.isFinite(lastEnd) ? Math.min(lastEnd, w.end) : w.start);
+    const next = unique.slice(j + 1).find((x) => !needsTiming(x));
+    const room = next ? next.start - runStart : 0;
+    const count = j - i + 1;
+    const step = Math.min(0.3, Math.max(0.02, room / count));
+    for (let k = 0; k < count; k++) {
+      const src = unique[i + k];
+      let start = round(runStart + step * k);
+      let end = round(runStart + step * (k + 1));
+      while (used.has(`${start}-${end}`)) {
+        start = round(start + 0.001);
+        end = round(end + 0.001);
+      }
+      used.add(`${start}-${end}`);
+      out.push({ ...src, start, end, ...(k === 0 ? { legacyKey: wordEditKey(src) } : {}) });
+      lastEnd = Math.max(lastEnd, end);
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
 /** Transcript words with every edit applied (added words included), in time order. */
 export function applyWordEdits(
   words: readonly GroupableWord[],
   wordEdits?: Record<string, WordEdit> | null,
 ): GroupableWord[] {
   const edits = wordEdits ?? {};
+  const has = (k: string | undefined) => k !== undefined && Object.prototype.hasOwnProperty.call(edits, k);
   return [
-    ...words.map((word) => {
+    ...naturalCase(distinctWordTimings(words)).map((word) => {
       const key = wordEditKey(word);
-      const edit = Object.prototype.hasOwnProperty.call(edits, key) ? edits[key] : undefined;
+      const edit = has(key) ? edits[key] : has(word.legacyKey) ? edits[word.legacyKey!] : undefined;
       return editedWord(word, edit);
     }),
     ...addedWords(edits).map(({ start, end, value }) => ({ start, end, value })),

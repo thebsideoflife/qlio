@@ -86,7 +86,27 @@ function renderRunbookBlock(runbook: ResolvedRunbook): string {
     "The runbook's checks run on every edit and appear in the budget. Fix what they flag, or keep it on purpose with record_decision and a reason the producer will read. Summarize the cut in plain words when you finish: how many scenes, how much was kept, and anything you weren't sure about.",
     "",
     runbook.body,
+    ...(runbook.guide ? ["", renderGuideBlock(runbook.guide)] : []),
   ].join("\n");
+}
+
+/** The title runbook's calls, for the editor reviewing the planned cut. */
+function renderGuideBlock(guide: NonNullable<ResolvedRunbook["guide"]>): string {
+  const lines = [
+    "## This title's runbook: the calls the plan already follows",
+    "The goal is that every part ends on a cliffhanger, so viewers go looking for the next part and the full show. plan_cut already ends parts right before these lines where the scene lengths allow. When you review:",
+    "- Keep every part that ends before one of these lines. Only move such an ending to another line on this list or to a stronger real cliffhanger, never to a resolved beat.",
+    "- Where a part ends without a cliffhanger, move its end to just before the nearest line on this list (to_sentence = the line before it), splitting or joining parts as needed.",
+    "- Don't bring back the parts this runbook drops or the show's opening titles and cold open; the producer adds their own intro clip.",
+    "",
+    "Parts:",
+    ...guide.parts.map((p) => `- ${p.keep ? "KEEP" : "DROPPED"} ${p.label} (${p.firstUnit}–${p.lastUnit}, pull ${p.pull}/5): ${p.why}`),
+    "",
+    "End a part right before (strength 1–5):",
+    ...guide.cliffhangers.map((c) => `- ${c.sentence}${c.text ? ` "${c.text.slice(0, 90)}"` : ""} [${c.strength}]: ${c.why}`),
+  ];
+  if (guide.mustKeep.length) lines.push("", "Must keep:", ...guide.mustKeep.map((m) => `- ${m.unit}: ${m.why}`));
+  return lines.join("\n");
 }
 
 function renderVideoFactsBlock(facts: VideoFacts, brief?: Brief): string {

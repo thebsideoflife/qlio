@@ -8,5 +8,6 @@ export function stampLabelOf(stamp: Array<{ name: string; version: number }>): s
 export function scopeLabelOf(scope: RunbookScope): string {
   if (scope.kind === "global") return "Every title";
   if (scope.kind === "category") return `${scope.value[0].toUpperCase()}${scope.value.slice(1)} titles`;
-  return `One title (${scope.value.slice(0, 8)}…)`;
+  if (scope.kind === "series") return "Every episode of a series";
+  return "One title";
 }

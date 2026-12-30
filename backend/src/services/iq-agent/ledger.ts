@@ -104,7 +104,11 @@ export function computeLedger(
 ): Ledger {
   // A microseries is held to the runbook (keep level, scene windows) instead of a runtime target and fixed bounds
   const microseries = brief?.format === "microseries";
-  if (microseries) brief = { ...brief!, targetPercent: null, targetSeconds: null, minSegmentDuration: null, maxSegmentDuration: null };
+  // ...except the producer's longest part, which stays a limit (with the runbook's 10 s allowance)
+  if (microseries) {
+    const max = typeof brief!.maxSegmentDuration === "number" && brief!.maxSegmentDuration > 0 ? brief!.maxSegmentDuration + 10 : null;
+    brief = { ...brief!, targetPercent: null, targetSeconds: null, minSegmentDuration: null, maxSegmentDuration: max };
+  }
   const sorted = [...segments].sort((a, b) => a.startTime - b.startTime);
   const totalDuration = sorted.reduce((sum, s) => sum + segmentDuration(s), 0);
 

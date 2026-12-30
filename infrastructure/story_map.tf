@@ -24,6 +24,8 @@ resource "aws_lambda_function" "build_story_map" {
       TABLE_NAME          = aws_dynamodb_table.assets.name
       BUCKET_NAME         = aws_s3_bucket.media.id
       SHOTS_FUNCTION_NAME = "${var.project_name}-detect-shots"
+      # The title's runbook is written from each new map
+      TITLE_RUNBOOK_FUNCTION_NAME = "${var.project_name}-build-title-runbook"
     })
   }
 }

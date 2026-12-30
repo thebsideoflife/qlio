@@ -15,6 +15,7 @@ import type {
   RunbookJob,
   RunbookScope,
   RunbookVersion,
+  TitleGuide,
 } from "./types";
 
 const s3 = new S3Client({});
@@ -75,6 +76,8 @@ export function validateCutSettings(s: CutSettings): string[] {
   for (const k of ["firstHookWithinSec", "leadInMaxSec", "minBreakGapSec", "dropDeadAirUpToSec", "handleBeforeLineSec", "handleAfterLineSec", "openingHookOverrunSec"] as const) {
     if (!num(s[k]) || s[k] < 0) errs.push(`${k} must be a number ≥ 0`);
   }
+  if (s.defaultLevel !== undefined && !(num(s.defaultLevel) && s.keepLevels?.some((l) => l.level === s.defaultLevel))) errs.push("defaultLevel must be one of the keep levels");
+  if (s.guideCliffhangerBonus !== undefined && !(num(s.guideCliffhangerBonus) && s.guideCliffhangerBonus >= 0)) errs.push("guideCliffhangerBonus must be a number ≥ 0");
   const b = s.breakScores;
   if (!isObj(b)) errs.push("breakScores must be an object");
   else {
@@ -127,7 +130,7 @@ function sameScope(a: RunbookScope, b: RunbookScope): boolean {
 
 export async function createRunbook(
   bucket: string,
-  input: { name: string; job: RunbookJob; scope: RunbookScope; body: string; settings: Partial<CutSettings>; note?: string },
+  input: { name: string; job: RunbookJob; scope: RunbookScope; body: string; settings: Partial<CutSettings>; note?: string; guide?: TitleGuide | null; generated?: RunbookVersion["generated"]; publish?: boolean },
 ): Promise<RunbookEntry> {
   const idx = await loadIndex(bucket);
   if (idx.runbooks.some((r) => r.job === input.job && sameScope(r.scope, input.scope))) {
@@ -136,8 +139,8 @@ export async function createRunbook(
   const now = new Date().toISOString();
   const id = `${input.job}-${randomUUID().slice(0, 8)}`;
   const note = input.note?.trim() || "First version";
-  await putJson(bucket, versionKey(id, 1), { id, version: 1, createdAt: now, note, body: input.body, settings: input.settings } satisfies RunbookVersion);
-  const entry: RunbookEntry = { id, name: input.name.trim() || "Untitled runbook", job: input.job, scope: input.scope, liveVersion: null, versions: [{ version: 1, createdAt: now, note }], updatedAt: now };
+  await putJson(bucket, versionKey(id, 1), { id, version: 1, createdAt: now, note, body: input.body, settings: input.settings, guide: input.guide ?? null, generated: input.generated ?? null } satisfies RunbookVersion);
+  const entry: RunbookEntry = { id, name: input.name.trim() || "Untitled runbook", job: input.job, scope: input.scope, liveVersion: input.publish ? 1 : null, versions: [{ version: 1, createdAt: now, note }], updatedAt: now };
   idx.runbooks.push(entry);
   await putJson(bucket, INDEX_KEY, idx);
   return entry;
@@ -147,21 +150,32 @@ export async function createRunbook(
 export async function addVersion(
   bucket: string,
   id: string,
-  input: { body: string; settings: Partial<CutSettings>; note?: string; name?: string; publish?: boolean },
+  input: { body: string; settings: Partial<CutSettings>; note?: string; name?: string; publish?: boolean; guide?: TitleGuide | null; generated?: RunbookVersion["generated"] },
 ): Promise<RunbookEntry> {
   const idx = await loadIndex(bucket);
   const entry = idx.runbooks.find((r) => r.id === id);
   if (!entry) throw new Error("No such runbook");
+  // A person's edit keeps the title guide unless they replace it
+  if (input.guide === undefined && entry.liveVersion != null) {
+    const live = await getVersion(bucket, id, entry.liveVersion);
+    if (live?.guide) input = { ...input, guide: live.guide };
+  }
   const version = Math.max(0, ...entry.versions.map((v) => v.version)) + 1;
   const now = new Date().toISOString();
   const note = input.note?.trim() || `Version ${version}`;
-  await putJson(bucket, versionKey(id, version), { id, version, createdAt: now, note, body: input.body, settings: input.settings } satisfies RunbookVersion);
+  await putJson(bucket, versionKey(id, version), { id, version, createdAt: now, note, body: input.body, settings: input.settings, guide: input.guide ?? null, generated: input.generated ?? null } satisfies RunbookVersion);
   entry.versions.push({ version, createdAt: now, note });
   if (input.name?.trim()) entry.name = input.name.trim();
   if (input.publish) entry.liveVersion = version;
   entry.updatedAt = now;
   await putJson(bucket, INDEX_KEY, idx);
   return entry;
+}
+
+/** The runbook for one job and scope, if there is one. */
+export async function findRunbook(bucket: string, job: RunbookJob, scope: RunbookScope): Promise<RunbookEntry | null> {
+  const idx = await loadIndex(bucket);
+  return idx.runbooks.find((r) => r.job === job && sameScope(r.scope, scope)) ?? null;
 }
 
 /** Makes a version live (also how a rollback is done). */
@@ -179,7 +193,7 @@ export async function publishVersion(bucket: string, id: string, version: number
 
 /* ---- Resolve: what a run uses -------------------------------------------- */
 
-const SCOPE_ORDER: Record<RunbookScope["kind"], number> = { global: 0, category: 1, asset: 2 };
+const SCOPE_ORDER: Record<RunbookScope["kind"], number> = { global: 0, category: 1, series: 2, asset: 3 };
 
 /**
  * The runbook a run follows: every live runbook for the job that applies to
@@ -190,7 +204,7 @@ const SCOPE_ORDER: Record<RunbookScope["kind"], number> = { global: 0, category:
 export async function resolveRunbook(
   bucket: string,
   job: RunbookJob,
-  target: { category?: string | null; assetId?: string | null },
+  target: { category?: string | null; assetId?: string | null; seriesId?: string | null },
   draft?: { id: string; version: number } | null,
 ): Promise<ResolvedRunbook> {
   const idx = await loadIndex(bucket);
@@ -200,6 +214,7 @@ export async function resolveRunbook(
       (r) =>
         r.scope.kind === "global" ||
         (r.scope.kind === "category" && !!target.category && r.scope.value === target.category) ||
+        (r.scope.kind === "series" && !!target.seriesId && r.scope.value === target.seriesId) ||
         (r.scope.kind === "asset" && !!target.assetId && r.scope.value === target.assetId),
     )
     .sort((a, b) => SCOPE_ORDER[a.scope.kind] - SCOPE_ORDER[b.scope.kind]);
@@ -207,6 +222,7 @@ export async function resolveRunbook(
   let settings: CutSettings = DEFAULT_CUT_SETTINGS;
   const bodies: string[] = [];
   const stamp: ResolvedRunbook["stamp"] = [];
+  let guide: ResolvedRunbook["guide"] = null;
   for (const r of applies) {
     const version = draft?.id === r.id ? draft.version : r.liveVersion;
     if (version == null) continue;
@@ -215,8 +231,9 @@ export async function resolveRunbook(
     const merged = mergeSettings(settings, v.settings);
     if (validateCutSettings(merged).length) continue; // a broken override is skipped, never half-applied
     settings = merged;
-    if (v.body.trim()) bodies.push(applies.length > 1 && r.scope.kind !== "global" ? `${v.body.trim()}\n\n(This runbook applies to ${r.scope.kind === "category" ? `${r.scope.value} titles` : "this title"} and overrides the general one where they differ.)` : v.body.trim());
+    if (v.guide) guide = v.guide;
+    if (v.body.trim()) bodies.push(applies.length > 1 && r.scope.kind !== "global" ? `${v.body.trim()}\n\n(This runbook applies to ${r.scope.kind === "category" ? `${r.scope.value} titles` : r.scope.kind === "series" ? "every episode of this series" : "this title"} and overrides the more general ones where they differ.)` : v.body.trim());
     stamp.push({ id: r.id, name: r.name, version, scope: r.scope });
   }
-  return { job, settings, body: bodies.join("\n\n---\n\n"), stamp };
+  return { job, settings, body: bodies.join("\n\n---\n\n"), stamp, guide };
 }

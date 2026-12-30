@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { THUMBNAIL_PICK_VERSION } from "../services/thumbnails/frameMath";
 import {
   computeSegmentMetadataFingerprint,
   isSegmentMetadataIncomplete,
@@ -78,7 +79,7 @@ function entry(overrides: Record<string, unknown> = {}) {
       },
     },
     thumbnailKey: "thumbnails/projects/p1/seg-1.jpg",
-    thumbnailVersion: 2,
+    thumbnailVersion: THUMBNAIL_PICK_VERSION,
     generatedAt: "2026-07-28T00:00:00.000Z",
     ...overrides,
   };

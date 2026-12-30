@@ -135,6 +135,8 @@ function coverageFor(ctx: ExecContext): CoverageInput | undefined {
 export function keepLevelFor(ctx: Pick<ExecContext, "brief" | "storyMap" | "runbook" | "facts">): number {
   const asked = ctx.brief?.keepLevel;
   if (typeof asked === "number" && asked >= 1 && asked <= 5) return asked;
+  // A series or title runbook that fixes the level wins over the Story Map's guess
+  if (ctx.runbook?.settings.defaultLevel) return ctx.runbook.settings.defaultLevel;
   if (ctx.storyMap?.keepLevel?.level) return ctx.storyMap.keepLevel.level;
   const byKind = ctx.runbook?.settings.suggestedLevel ?? {};
   return byKind[ctx.facts.category ?? "other"] ?? byKind.other ?? 2;
@@ -151,6 +153,7 @@ export function runbookLedgerInput(ctx: ExecContext): RunbookLedgerInput | null 
     level: keepLevelFor(ctx),
     longestScene: ctx.brief.maxSegmentDuration ?? null,
     decisions: ctx.decisions ?? [],
+    guide: ctx.runbook.guide ?? null,
   });
   return { blocking: res.blocking, warnings: res.warnings, summary: res.summary, followed };
 }
@@ -447,11 +450,14 @@ function execEdit(
     };
   }
 
-  // A microseries is held to the runbook's windows by its checks, not by rejecting edits
+  // A microseries is held to the runbook's windows by its checks, not by rejecting edits;
+  // the producer's longest part is the exception: a hard limit (plus the runbook's 10 s) for every format
   const microseries = ctx.brief?.format === "microseries";
+  const producerMax = typeof ctx.brief?.maxSegmentDuration === "number" && ctx.brief.maxSegmentDuration > 0 ? ctx.brief.maxSegmentDuration : null;
   const bounds = {
     min: microseries ? null : ctx.brief?.minSegmentDuration ?? null,
-    max: microseries ? null : ctx.brief?.maxSegmentDuration ?? null,
+    max: microseries ? null : producerMax,
+    hardMax: producerMax != null ? producerMax + 10 : null,
   };
 
   // Units and sentence ranges become exact times here, at sentence edges.
@@ -622,6 +628,7 @@ function execPlanCut(ctx: ExecContext): ExecOutcome {
     settings: ctx.runbook.settings,
     level,
     longestScene: ctx.brief.maxSegmentDuration ?? null,
+    guide: ctx.runbook.guide ?? null,
   });
   if (plan.scenes.length === 0) {
     return { result: toolError("empty_plan", `The planner produced no scenes. ${plan.notes.join(" ")}`, "Build the cut with edit_segments instead.") };

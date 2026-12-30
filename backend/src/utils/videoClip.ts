@@ -155,7 +155,7 @@ export function extractClip(
       `Cutting clip (${mode}): start=${startTime}s, duration=${duration}s` +
         (fps != null ? `, fps=${fps}` : ""),
     );
-    console.log("FFmpeg args:", args.join(" "));
+    console.log("FFmpeg args:", args.join(" ").replace(/https?:\/\/\S+/g, "<signed S3 link>"));
 
     const ffmpeg = spawn("ffmpeg", args);
 

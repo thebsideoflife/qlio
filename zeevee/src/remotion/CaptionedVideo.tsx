@@ -11,6 +11,7 @@ import type {
   CaptionSettings,
   SegmentFraming,
 } from "./types";
+import { introFrames } from "./types";
 import { DEFAULT_SEGMENT_FRAMING } from "./types";
 import { AutoFramedVideo } from "./AutoFramedVideo";
 import { SquareTopVideo } from "./SquareTopVideo";
@@ -146,6 +147,7 @@ export const CaptionedVideo: React.FC<CaptionedVideoProps> = ({
   captionSettings,
   globalFraming,
   sourceAspect,
+  intro,
 }) => {
   const frame = useCurrentFrame();
   const { fps, height } = useVideoConfig();
@@ -241,6 +243,9 @@ export const CaptionedVideo: React.FC<CaptionedVideoProps> = ({
     );
   }
 
+  // The intro clip plays first; the part's sequences start after it.
+  const leadFrames = introFrames(intro, fps);
+
   // Build sequences for each segment — duration is always endFrame - startFrame.
   const sequences = segments.reduce<
     Array<{
@@ -252,7 +257,7 @@ export const CaptionedVideo: React.FC<CaptionedVideoProps> = ({
     const startFrame =
       acc.length > 0
         ? acc[acc.length - 1].startFrame + acc[acc.length - 1].duration
-        : 0;
+        : leadFrames;
     const { durationInFrames } = segmentFrameBounds(
       segment.startTime,
       segment.endTime,
@@ -264,6 +269,16 @@ export const CaptionedVideo: React.FC<CaptionedVideoProps> = ({
 
   return (
     <AbsoluteFill style={{ backgroundColor: "black" }}>
+      {leadFrames > 0 && intro && (
+        <Sequence key="intro" from={0} durationInFrames={leadFrames}>
+          <AbsoluteFill style={{ backgroundColor: "black" }}>
+            <OffthreadVideo
+              src={intro.url}
+              style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            />
+          </AbsoluteFill>
+        </Sequence>
+      )}
       {sequences.map(({ segment, startFrame, duration }) => {
         // Use segment-specific framing, or default with global aspect ratio
         const segmentFraming: SegmentFraming = segment.framing || {

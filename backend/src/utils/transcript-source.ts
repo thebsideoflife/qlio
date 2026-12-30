@@ -19,7 +19,23 @@ export type TranscriptSourceParams = {
   transcriptionVersion?: string | null;
   translations?: Record<string, string> | null;
   transcriptionUrl?: string | null;
+  /** The transcript with misheard cast names fixed (asset.nameFixedUrl), when there is one. */
+  namedTranscriptUrl?: string | null;
 };
+
+/**
+ * The name-fixed transcript, if it belongs to the current transcription (it
+ * lives in that version's folder); a newer transcription makes it stale.
+ */
+export function namedTranscriptFor(asset: {
+  nameFixedUrl?: unknown;
+  transcriptionVersion?: unknown;
+}): string | null {
+  const url = typeof asset.nameFixedUrl === "string" ? asset.nameFixedUrl : "";
+  const version = typeof asset.transcriptionVersion === "string" ? asset.transcriptionVersion : "";
+  if (!url.startsWith("s3://") || !version || !url.includes(`/versions/${version}/`)) return null;
+  return url;
+}
 
 export function isOriginalCaptionLanguage(
   activeLanguage: string | undefined | null,
@@ -78,6 +94,9 @@ export function resolveOriginalTranscriptCandidates(
     out.push(uri);
   };
 
+  // Misheard cast names fixed: same words and timing, so it leads when current
+  const named = params.namedTranscriptUrl;
+  if (named && params.transcriptionVersion && named.includes(`/versions/${params.transcriptionVersion}/`)) add(named);
   add(versionedOriginalUri(params));
 
   const stored = asS3Uri(params.transcriptionUrl);

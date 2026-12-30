@@ -5,7 +5,7 @@
  */
 
 /** Bump when selection changes enough that stored picks should be redone. Mirrored in zeevee/src/lib/segmentMetadataFingerprint.ts. */
-export const THUMBNAIL_PICK_VERSION = 2;
+export const THUMBNAIL_PICK_VERSION = 4;
 
 /** A small grayscale copy of a candidate frame, row-major, 0–255. */
 export interface GrayFrame {
@@ -355,3 +355,53 @@ export function thumbnailFilename(show: string, sceneNumber: number, startSec: n
 }
 
 export const THUMBNAIL_FILENAME_PATTERN = /^[a-z0-9-]+_scene_\d{2}_\d{2,3}m\d{2}s\.jpg$/;
+
+/**
+ * The picture inside any black bars (a 4:3 show pillarboxed in a 16:9 file,
+ * a letterboxed film), as fractions of the frame. A column or row counts as
+ * bar when it is near black all the way along; at most a quarter of the frame
+ * on each side is ever treated as bar.
+ */
+export function activeArea(frame: GrayFrame): { x0: number; x1: number; y0: number; y1: number } {
+  const { width: W, height: H, data } = frame;
+  const isBarCol = (x: number) => {
+    let sum = 0;
+    let max = 0;
+    for (let y = 0; y < H; y++) {
+      const v = data[y * W + x];
+      sum += v;
+      if (v > max) max = v;
+    }
+    return sum / H <= 20 && max <= 48;
+  };
+  const isBarRow = (y: number) => {
+    let sum = 0;
+    let max = 0;
+    for (let x = 0; x < W; x++) {
+      const v = data[y * W + x];
+      sum += v;
+      if (v > max) max = v;
+    }
+    return sum / W <= 20 && max <= 48;
+  };
+  let left = 0;
+  while (left < W / 4 && isBarCol(left)) left++;
+  let right = W - 1;
+  while (right > (3 * W) / 4 && isBarCol(right)) right--;
+  let top = 0;
+  while (top < H / 4 && isBarRow(top)) top++;
+  let bottom = H - 1;
+  while (bottom > (3 * H) / 4 && isBarRow(bottom)) bottom--;
+  // A whole dark frame is not bars: the picture between them must be brighter than they are
+  if (right - left < W / 3 || bottom - top < H / 3) return { x0: 0, x1: 1, y0: 0, y1: 1 };
+  let inner = 0;
+  for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) inner += data[y * W + x];
+  if (inner / ((bottom - top + 1) * (right - left + 1)) <= 24) return { x0: 0, x1: 1, y0: 0, y1: 1 };
+  // One analysis pixel in from each detected edge, so no dark seam survives the scale-up
+  return {
+    x0: left === 0 ? 0 : (left + 1) / W,
+    x1: right === W - 1 ? 1 : right / W,
+    y0: top === 0 ? 0 : (top + 1) / H,
+    y1: bottom === H - 1 ? 1 : bottom / H,
+  };
+}

@@ -1,3 +1,4 @@
+import type { IntroClip } from "@/lib/introClip";
 import axios from "axios";
 import type { ShowInfo } from "@/lib/showInfo";
 import type { WordEdit } from "@/remotion/captionGrouping";
@@ -38,6 +39,12 @@ export interface UploadCredentialsResponse {
     expiration: string;
   };
 }
+
+/** Fresh credentials for an upload still in progress (they last an hour; a feature-length file can take longer). */
+export const refreshUploadCredentials = async (assetId: string): Promise<UploadCredentialsResponse["credentials"]> => {
+  const response = await axios.post(`${API_URL}/upload`, { refreshAssetId: assetId }, { headers: getAuthHeaders() });
+  return response.data.credentials;
+};
 
 export const getUploadCredentials = async (
   fileType: string,
@@ -699,6 +706,8 @@ export const startExportPackage = async (
     /** For the date-time in the zip name. */
     timeZone?: string;
     metadataDocument?: unknown;
+    /** Caption files (.srt + .vtt) beside each scene's video. */
+    captionFiles?: boolean;
     /** Search, targeting & AEO files to add to the zip. */
     aeoFiles?: {
       transcript?: boolean;
@@ -984,6 +993,8 @@ export interface StoryMapResponse {
   shots?: { status: string; count: number | null; cuts: number[]; loudness?: number[] };
   /** Who plays each character and how famous they are (runbook fame index, 0–100). */
   cast?: { members: CastMember[] } | null;
+  /** Cast names the transcription misheard, fixed in the transcript. */
+  nameFixes?: Array<{ from: string; to: string; count: number }>;
 }
 
 export interface CastMember {
@@ -1000,6 +1011,14 @@ export const getStoryMap = async (assetId: string): Promise<StoryMapResponse> =>
 };
 
 /** Read the script again from scratch (runs in the background). */
+export const addNameFix = async (assetId: string, from: string, to: string) => {
+  await axios.post(`${API_URL}/assets/${assetId}/story-map`, { action: "addNameFix", from, to }, { headers: getAuthHeaders() });
+};
+
+export const undoNameFix = async (assetId: string, from: string) => {
+  await axios.post(`${API_URL}/assets/${assetId}/story-map`, { action: "undoNameFix", from }, { headers: getAuthHeaders() });
+};
+
 export const rebuildStoryMap = async (assetId: string) => {
   await axios.post(`${API_URL}/assets/${assetId}/story-map`, {}, { headers: getAuthHeaders() });
 };
@@ -1086,7 +1105,19 @@ export const startEval = async (opts: { rubric: boolean }): Promise<string> => {
 // Runbooks: the method each job follows, stored as versioned data
 // ============================================================================
 
-export type RunbookScope = { kind: "global" } | { kind: "category"; value: string } | { kind: "asset"; value: string };
+export type RunbookScope =
+  | { kind: "global" }
+  | { kind: "category"; value: string }
+  | { kind: "series"; value: string }
+  | { kind: "asset"; value: string };
+
+/** A title runbook's read of one title, which the cut planner follows. */
+export interface TitleGuide {
+  focus: Array<{ name: string; why: string }>;
+  parts: Array<{ label: string; firstUnit: string; lastUnit: string; keep: boolean; pull: number; why: string }>;
+  cliffhangers: Array<{ sentence: string; why: string; strength: number; text?: string; time?: number }>;
+  mustKeep: Array<{ unit: string; why: string }>;
+}
 
 export interface KeepLevel {
   level: number;
@@ -1123,6 +1154,8 @@ export interface RunbookVersion {
   note: string;
   body: string;
   settings: Partial<CutSettings>;
+  guide?: TitleGuide | null;
+  generated?: { model: string; promptVersion: string; storyMapCreatedAt: string } | null;
 }
 
 export interface ResolvedRunbook {
@@ -1170,9 +1203,122 @@ export const resolveRunbook = async (target: { category?: string | null; assetId
   return response.data;
 };
 
+/** Rewrites one title's runbook (and its series runbook, if missing) from its Story Map, in the background. */
+export const rewriteTitleRunbook = async (assetId: string): Promise<void> => {
+  await axios.post(`${API_URL}/assets/${assetId}/title-runbook`, {}, { headers: getAuthHeaders() });
+};
+
 /** Why a runbook request failed, in the server's words when it gave them. */
 export function runbookError(err: unknown): string {
   const data = (err as { response?: { data?: { error?: string; details?: string[] } } })?.response?.data;
   if (data?.error) return data.details?.length ? `${data.error}: ${data.details.join("; ")}` : data.error;
   return err instanceof Error ? err.message : "Something went wrong.";
 }
+
+// --- YouTube publishing: sign in with Google for each publish ---
+
+export interface YouTubeSceneReadiness {
+  segmentId: string;
+  part: number;
+  title: string;
+  duration: number;
+  isShort: boolean;
+  rendered: boolean;
+  current: boolean;
+}
+
+export interface YouTubeJobScene {
+  segmentId: string;
+  part: number;
+  title: string;
+  status: "pending" | "uploading" | "uploaded" | "failed";
+  url: string | null;
+  isShort: boolean;
+  thumbnail: "set" | "skipped" | "failed" | null;
+  thumbnailNote: string | null;
+  error: string | null;
+}
+
+export interface YouTubeJob {
+  jobId: string;
+  status: "queued" | "uploading" | "waiting_quota" | "needs_signin" | "completed" | "completed_with_errors" | "failed" | "cancelled";
+  channelTitle: string;
+  total: number;
+  uploaded: number;
+  failed: number;
+  createdAt: string;
+  updatedAt: string;
+  message: string | null;
+  stalled: boolean;
+  scenes: YouTubeJobScene[];
+}
+
+export interface YouTubeProjectStatus {
+  configured: boolean;
+  scenes: YouTubeSceneReadiness[];
+  vertical: boolean;
+  captionsBurnedIn: boolean;
+  series: string;
+  job: YouTubeJob | null;
+}
+
+export const getYouTubeStatus = async (projectId: string): Promise<YouTubeProjectStatus> => {
+  const response = await axios.get(`${API_URL}/projects/${projectId}/youtube`, { headers: getAuthHeaders() });
+  return response.data;
+};
+
+/** The Google sign-in page; after signing in the person comes back to returnTo with ?youtube=publishing|error and the upload has started. */
+export const startYouTubePublish = async (projectId: string, input: { segmentIds: string[]; returnTo: string }): Promise<string> => {
+  const response = await axios.post(`${API_URL}/projects/${projectId}/youtube/publish`, input, { headers: getAuthHeaders() });
+  return response.data.authUrl;
+};
+
+/** Sign in again to finish an upload that stopped (sign-in ran out, daily limit, a failure). */
+export const resumeYouTubePublish = async (projectId: string, returnTo: string): Promise<string> => {
+  const response = await axios.post(`${API_URL}/projects/${projectId}/youtube/resume`, { returnTo }, { headers: getAuthHeaders() });
+  return response.data.authUrl;
+};
+
+export const cancelYouTubePublish = async (projectId: string): Promise<void> => {
+  await axios.post(`${API_URL}/projects/${projectId}/youtube/cancel`, {}, { headers: getAuthHeaders() });
+};
+
+/** The server's reason when it gave one. */
+export function youtubeError(err: unknown): string {
+  const data = (err as { response?: { data?: { error?: string } } })?.response?.data;
+  if (data?.error) return data.error;
+  return err instanceof Error ? err.message : "Something went wrong.";
+}
+
+// --- Intro clip: a video played before the cut's parts ---
+
+/** Uploads the file and sets it as the cut's intro clip. */
+export const uploadIntroClip = async (
+  projectId: string,
+  file: File,
+  input: { durationSec: number; placement: IntroClip["placement"] },
+  onProgress?: (share: number) => void,
+): Promise<IntroClip> => {
+  const { data } = await axios.post(
+    `${API_URL}/projects/${projectId}/intro-clip/upload`,
+    { fileName: file.name, contentType: file.type },
+    { headers: getAuthHeaders() },
+  );
+  await axios.put(data.uploadUrl, file, {
+    headers: { "Content-Type": file.type },
+    onUploadProgress: (e) => e.total && onProgress?.(e.loaded / e.total),
+  });
+  return setIntroClipOn(projectId, { key: data.key, name: file.name, ...input });
+};
+
+export const setIntroClipOn = async (
+  projectId: string,
+  clip: { key: string; name: string; durationSec: number; placement: IntroClip["placement"] },
+): Promise<IntroClip> => {
+  const response = await axios.put(`${API_URL}/projects/${projectId}/intro-clip`, clip, { headers: getAuthHeaders() });
+  return response.data.introClip;
+};
+
+export const removeIntroClip = async (projectId: string): Promise<void> => {
+  await axios.delete(`${API_URL}/projects/${projectId}/intro-clip`, { headers: getAuthHeaders() });
+};

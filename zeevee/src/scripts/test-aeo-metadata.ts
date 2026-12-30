@@ -3,7 +3,7 @@
  * backend/src/scripts/test-aeo-metadata.ts (computeMissingAeoOptions).
  */
 import assert from "node:assert/strict";
-import { isAeoStale, isSegmentMetadataStale, computeSegmentMetadataFingerprint } from "../lib/segmentMetadataFingerprint";
+import { isAeoStale, isSegmentMetadataStale, computeSegmentMetadataFingerprint, THUMBNAIL_PICK_VERSION } from "../lib/segmentMetadataFingerprint";
 import { buildExportMetadataDocument, pickAeo } from "../lib/exportMetadataJson";
 
 const hash = "7d3421c4";
@@ -22,7 +22,7 @@ const cached = {
   contentHash,
   descriptions: { short: "Short" },
   thumbnailUrl: "https://x/t.jpg",
-  thumbnailVersion: 2,
+  thumbnailVersion: THUMBNAIL_PICK_VERSION,
   tags: { iab: { cattax: 7 as const, cat: ["1028", "325"] } },
   aeo: {
     showInfoHash: hash,

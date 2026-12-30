@@ -1,7 +1,7 @@
 import { APIGatewayProxyHandler } from "aws-lambda";
 import { STSClient, AssumeRoleCommand } from "@aws-sdk/client-sts";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { randomUUID } from "crypto";
 import { checkAuth, getAuthenticatedUserId } from "../utils/auth";
 
@@ -28,7 +28,55 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       extension = "mp4",
       filename,
       duration,
+      refreshAssetId,
     } = body;
+
+    // A long upload asks for fresh credentials before the old ones run out
+    // (credentials issued here last at most an hour). Only for an upload still
+    // in progress, and only for that upload's own file.
+    if (typeof refreshAssetId === "string" && refreshAssetId) {
+      const existing = (
+        await docClient.send(new GetCommand({ TableName: TABLE_NAME, Key: { assetId: refreshAssetId } }))
+      ).Item;
+      if (!existing || existing.status !== "UPLOADING" || typeof existing.key !== "string" || (userId && existing.userId && existing.userId !== userId)) {
+        return {
+          statusCode: 409,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+          body: JSON.stringify({ error: "That upload isn't in progress" }),
+        };
+      }
+      const fresh = await stsClient.send(
+        new AssumeRoleCommand({
+          RoleArn: UPLOAD_ROLE_ARN,
+          RoleSessionName: `upload-${refreshAssetId}`.slice(0, 64),
+          DurationSeconds: 3600,
+          Policy: JSON.stringify({
+            Version: "2012-10-17",
+            Statement: [
+              {
+                Effect: "Allow",
+                Action: ["s3:PutObject", "s3:AbortMultipartUpload"],
+                Resource: `arn:aws:s3:::${BUCKET_NAME}/${existing.key}`,
+              },
+            ],
+          }),
+        }),
+      );
+      const c = fresh.Credentials;
+      if (!c) throw new Error("Failed to assume role");
+      return {
+        statusCode: 200,
+        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        body: JSON.stringify({
+          credentials: {
+            accessKeyId: c.AccessKeyId,
+            secretAccessKey: c.SecretAccessKey,
+            sessionToken: c.SessionToken,
+            expiration: c.Expiration?.toISOString(),
+          },
+        }),
+      };
+    }
 
     const assetId = randomUUID();
     const key = `raw/${assetId}.${extension}`;

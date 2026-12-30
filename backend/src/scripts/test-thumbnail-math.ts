@@ -1,6 +1,7 @@
 /** Thumbnail Runbook rules that live in code: filters, crop, lift, naming, set balance. */
 import assert from "node:assert/strict";
 import {
+  activeArea,
   brightnessLift,
   candidateFps,
   crop16x9,
@@ -155,7 +156,29 @@ const cand = (
   scores: { face_emotion: 4, reads_small: 4, focal_point: 4, character: 3, title_tie: 4, tone: 4, crop_16x9: 4, eye_contact: 0, ...over },
   attrs: { subject, look: `${subject} look`, setting: `set ${time}`, shot: "close-up", emotion: `e${time}`, source: "cast", gender: "unknown", ...attrs },
 });
-check("weighted total", () => assert.equal(baseTotal(cand(0, "A").scores), 4 * 3 + 4 * 2 + 4 * 2 + 3 + 4 * 2 + 4 + 4 * 2));
+check("weighted total", () => assert.equal(baseTotal(cand(0, "A").scores), 4 * 5 + 4 * 2 + 4 * 2 + 3 * 2 + 4 + 4 + 4 * 2));
+check("faces first: a close-up beats a wide shot with better scores elsewhere", () => {
+  const close = cand(0, "A", { title_tie: 3, tone: 3 }, { shot: "close-up" });
+  const wide = cand(1, "B", { title_tie: 5, tone: 5 }, { shot: "wide" });
+  assert.ok(baseTotal(close.scores, close.attrs) > baseTotal(wide.scores, wide.attrs));
+  const r = balanceSet([{ sceneNumber: 1, candidates: [wide, close] }]);
+  assert.equal(r.choice[0], 1, "the close-up is chosen");
+});
+check("B-roll loses to any usable face", () => {
+  const broll = cand(0, "O1", { face_emotion: 5, reads_small: 5 }, { source: "other_material", shot: "wide" });
+  const face = cand(1, "P1", { face_emotion: 3 }, { shot: "two-shot" });
+  const r = balanceSet([{ sceneNumber: 1, candidates: [broll, face] }]);
+  assert.equal(r.choice[0], 1);
+});
+check("black bars are found and cropped away", () => {
+  const W = 160, H = 90;
+  const data = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data[y * W + x] = x < 20 || x >= 140 ? 4 : 100 + ((x * 7 + y * 3) % 80);
+  const a = activeArea({ width: W, height: H, data });
+  assert.ok(a.x0 > 0.12 && a.x0 < 0.14 && a.x1 > 0.86 && a.x1 < 0.88 && a.y0 === 0 && a.y1 === 1, JSON.stringify(a));
+  const dark = new Uint8Array(W * H).fill(6);
+  assert.deepEqual(activeArea({ width: W, height: H, data: dark }), { x0: 0, x1: 1, y0: 0, y1: 1 }, "a dark frame is not bars");
+});
 
 check("the lead is capped at 30% of the set", () => {
   const scenes: BalanceScene[] = Array.from({ length: 10 }, (_, i) => ({
@@ -294,16 +317,16 @@ import("../utils/thumbnail-export-files").then(async (files) => {
     showName: "The Show Title",
     scenes: [{ segmentId: "a", title: "One", sceneNumber: 1, startTime: 103.4 }],
   });
-  check("package uses runbook names in a thumbnails folder", () => {
+  check("package uses runbook names in the Artwork folder", () => {
     assert.equal(layout.scenes[0].thumbnailFilename, "the-show-title_scene_01_01m43s.jpg");
-    assert.equal(layout.scenes[0].thumbnailPath, "My Show/thumbnails/the-show-title_scene_01_01m43s.jpg");
+    assert.equal(layout.scenes[0].thumbnailPath, "Qlio_My Show/Qlio_My Show Artwork/the-show-title_scene_01_01m43s.jpg");
   });
   check("metadata JSON points at the thumbnails folder", () => {
     const doc = localizeExportMetadataDocument({ scenes: [{ segmentId: "a", thumbnailUrl: "https://x" }] }, layout, {
       includePoster: false,
       includeThumbnails: true,
     });
-    assert.equal(doc.scenes[0].thumbnailUrl, "thumbnails/the-show-title_scene_01_01m43s.jpg");
+    assert.equal(doc.scenes[0].thumbnailUrl, "Qlio_My Show Artwork/the-show-title_scene_01_01m43s.jpg");
   });
   console.log(`thumbnail-math: ${checks} checks passed`);
 }).catch((err) => {
