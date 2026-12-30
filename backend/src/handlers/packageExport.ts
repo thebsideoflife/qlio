@@ -54,6 +54,7 @@ import {
   type ThumbnailSceneInput,
 } from "../utils/thumbnail-export-files";
 import { namedTranscriptFor } from "../utils/transcript-source";
+import { firstSegmentIdOf, introForSegment, parseIntroClip } from "../utils/introClip";
 import { showSlug } from "../services/thumbnails/frameMath";
 import type { StoredThumbnailSet } from "../services/thumbnails/setPass";
 import { hydrateSegmentMetadata } from "../services/segmentMetadataStore";
@@ -108,6 +109,8 @@ interface RequestBody {
   } | null;
   /** Search, targeting & AEO files to add to the zip. */
   aeoFiles?: AeoFileOptions;
+  /** Caption files (.srt + .vtt) beside each scene's video, for delivery without burned-in captions. */
+  captionFiles?: boolean;
 }
 
 interface AeoFileOptions {
@@ -122,6 +125,22 @@ function wantsAeoFiles(options: AeoFileOptions | undefined): boolean {
     options &&
       (options.transcript || options.captions || options.schemaOrg || options.videoSitemap),
   );
+}
+
+/**
+ * Caption timing on each delivered video's own timeline: a part that opens on
+ * the cut's intro clip starts its speech that much later.
+ */
+function introOffsetFor(project: Record<string, unknown>): (segmentId: string) => number {
+  const intro = parseIntroClip(project.introClip, String(project.projectId ?? ""));
+  const first = firstSegmentIdOf(project.segments as Array<{ id: string; startTime: number }> | undefined);
+  return (segmentId) => introForSegment(intro, segmentId, first)?.durationSec ?? 0;
+}
+
+function shiftCues<T extends { start: number; end: number }>(cues: T[], by: number): T[] {
+  if (!by) return cues;
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  return cues.map((c) => ({ ...c, start: r(c.start + by), end: r(c.end + by) }));
 }
 
 function wantsCaptionText(options: AeoFileOptions | undefined): boolean {
@@ -397,12 +416,14 @@ async function handleStart(
       ...(body.includeThumbnails !== false
         ? { thumbnailRevision: thumbnailRevision(project) }
         : {}),
-      ...(wantsAeoFiles(body.aeoFiles)
+      ...(wantsAeoFiles(body.aeoFiles) || body.captionFiles
         ? {
-            aeoFiles: body.aeoFiles,
-            captionRevision: wantsCaptionText(body.aeoFiles)
-              ? captionRevision(project, await readAsset(project.assetId))
-              : undefined,
+            aeoFiles: wantsAeoFiles(body.aeoFiles) ? body.aeoFiles : undefined,
+            captionFiles: body.captionFiles === true,
+            captionRevision:
+              body.captionFiles || wantsCaptionText(body.aeoFiles ?? {})
+                ? captionRevision(project, await readAsset(project.assetId))
+                : undefined,
           }
         : {}),
     },
@@ -505,13 +526,14 @@ async function appendAeoFiles(params: {
     }
   }
 
+  const introOffset = introOffsetFor(project);
   const sitemapEntries: Parameters<typeof buildVideoSitemap>[0] = [];
   for (const scene of layout.scenes) {
     const segment = selected.find((s) => s.id === scene.segmentId);
     if (!segment) continue;
     const base = scene.videoFilename.replace(/\.mp4$/, "");
     const cues = captions
-      ? sceneCaptionCues(captions, segment.startTime, segment.endTime)
+      ? shiftCues(sceneCaptionCues(captions, segment.startTime, segment.endTime), introOffset(segment.id))
       : [];
     if (captions && options.captions) {
       archive.append(formatSrt(cues), { name: `${folder}/${base}.srt` });
@@ -776,6 +798,24 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
           warnings.push(
             `Skipped poster: ${err instanceof Error ? err.message : "download failed"}`,
           );
+        }
+      }
+    }
+
+    if (body.captionFiles) {
+      // Captions as files beside each video (same name), for players that show their own
+      const introOffset = introOffsetFor(project);
+      const lines = await loadCaptionLines(project, await readAsset(project.assetId));
+      if (!lines) {
+        warnings.push("Skipped caption files: no transcript is available for this video.");
+      } else {
+        for (const scene of layout.scenes) {
+          const segment = selected.find((s) => s.id === scene.segmentId);
+          if (!segment) continue;
+          const cues = shiftCues(sceneCaptionCues(lines, segment.startTime, segment.endTime), introOffset(segment.id));
+          const base = scene.videoPath.replace(/\.mp4$/, "");
+          archive.append(formatSrt(cues), { name: `${base}.srt` });
+          archive.append(formatVtt(cues), { name: `${base}.vtt` });
         }
       }
     }

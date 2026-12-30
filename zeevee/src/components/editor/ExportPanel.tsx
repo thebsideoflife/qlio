@@ -125,6 +125,8 @@ interface AeoFlags {
   contentRating: boolean;
 }
 
+type CaptionDelivery = "burned" | "files" | "both";
+
 const DEFAULT_AEO_FLAGS: AeoFlags = {
   seriesEpisode: true,
   characters: true,
@@ -207,9 +209,38 @@ function formatSceneDuration(seconds: number): string {
 export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
   const dispatch = useDispatch();
   const segments = useSelector((state: RootState) => state.editor.segments);
-  const captionSettings = useSelector(
+  const studioCaptionSettings = useSelector(
     (state: RootState) => state.editor.captionSettings,
   );
+  // How captions are delivered: burned into the video, as caption files beside
+  // it, or both. Remembered per cut in this browser.
+  const deliveryKey = `qlio.captionDelivery.${projectId}`;
+  const [captionDelivery, setCaptionDeliveryState] = useState<CaptionDelivery>(() => {
+    try {
+      const v = localStorage.getItem(deliveryKey);
+      if (v === "burned" || v === "files" || v === "both") return v;
+    } catch {
+      /* default below */
+    }
+    return "burned";
+  });
+  const setCaptionDelivery = useCallback(
+    (v: CaptionDelivery) => {
+      setCaptionDeliveryState(v);
+      try {
+        localStorage.setItem(deliveryKey, v);
+      } catch {
+        /* per-browser convenience only */
+      }
+    },
+    [deliveryKey],
+  );
+  // Renders follow the choice: no burned-in captions when they go out as files
+  const captionSettings = useMemo(
+    () => ({ ...studioCaptionSettings, enabled: captionDelivery !== "files" }),
+    [studioCaptionSettings, captionDelivery],
+  );
+  const captionFiles = captionDelivery !== "burned";
   const globalFraming = useSelector(
     (state: RootState) => state.editor.globalFraming,
   );
@@ -664,7 +695,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
         const includedSegmentIds = downloads
           ? downloads.filter((item) => item.status === "completed").map((item) => item.segmentId)
           : Array.from(selectedSegmentIds);
-        setPackageSelectionKey([...includedSegmentIds].sort().join("\0"));
+        setPackageSelectionKey(`${[...includedSegmentIds].sort().join("\0")}|${captionFiles ? "files" : ""}`);
         if (!downloads && includedSegmentIds.some((id) => {
           const segment = segments.find((item) => item.id === id);
           const cached = cachedRenderMap.get(id);
@@ -690,6 +721,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
           metadataDocument: metadataEnabled
             ? buildMetadataDocument(new Set(includedSegmentIds))
             : null,
+          captionFiles,
           aeoFiles:
             metadataEnabled && aeoEnabled
               ? {
@@ -734,6 +766,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
     },
     [
       projectId,
+      captionFiles,
       introClip,
       introFirstSegmentId,
       projectTitle,
@@ -829,7 +862,7 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
   const allSelectedRenderedAndFresh =
     hasAnySelection && selectedSegments.length === selectedSegmentIds.size &&
     selectedNeedingRenderCount === 0;
-  const currentSelectionKey = [...selectedSegmentIds].sort().join("\0");
+  const currentSelectionKey = `${[...selectedSegmentIds].sort().join("\0")}|${captionFiles ? "files" : ""}`;
   const folderMatchesSelection = packageSelectionKey === currentSelectionKey;
 
   // Initialize selection when project changes (not on segment updates)
@@ -2153,6 +2186,25 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
                       </div>
                     </div>
                   </div>
+                </ConfigSection>
+
+                <Separator />
+
+                <ConfigSection
+                  title="Captions"
+                  subtitle="Burned into the picture, or as .srt and .vtt files beside each video"
+                >
+                  <RadioGroup
+                    name="caption-delivery"
+                    value={captionDelivery}
+                    onChange={(v) => setCaptionDelivery(v as CaptionDelivery)}
+                    options={[
+                      { value: "burned", label: "Burned into the video" },
+                      { value: "files", label: "Caption files only (clean video)" },
+                      { value: "both", label: "Both" },
+                    ]}
+                    disabled={isProcessing}
+                  />
                 </ConfigSection>
 
                 <Separator />

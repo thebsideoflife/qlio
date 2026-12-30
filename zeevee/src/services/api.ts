@@ -706,6 +706,8 @@ export const startExportPackage = async (
     /** For the date-time in the zip name. */
     timeZone?: string;
     metadataDocument?: unknown;
+    /** Caption files (.srt + .vtt) beside each scene's video. */
+    captionFiles?: boolean;
     /** Search, targeting & AEO files to add to the zip. */
     aeoFiles?: {
       transcript?: boolean;
