@@ -29,6 +29,7 @@ import { StoryCard } from "./StoryCard";
 import { RoughBreaksCard } from "./RoughBreaksCard";
 import { NameFixesNote } from "./NameFixesNote";
 import { LengthSplitsCard } from "./LengthSplitsCard";
+import { FramingTrialCard } from "./FramingTrialCard";
 import { useStoryContext } from "@/hooks/useStoryContext";
 import { stampLabelOf } from "@/lib/runbooks";
 import { Link } from "react-router-dom";
@@ -206,6 +207,7 @@ export function IQAgentPanel({
               disabled={agent.isRunning}
               onSeek={onSeek}
             />
+            <FramingTrialCard projectId={projectId} onSeek={onSeek} />
             <NameFixesNote assetId={assetId} ready={storyCtx.story?.status === "ready"} fixes={storyCtx.story?.nameFixes} onChanged={storyCtx.refresh} />
             <BriefControls
               disabled={agent.isRunning}

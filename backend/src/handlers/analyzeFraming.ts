@@ -6,6 +6,7 @@ import {
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { LambdaClient, InvokeCommand } from "@aws-sdk/client-lambda";
+import { directorStatus, executeDirector, startDirector } from "../services/framing-director/job";
 import {
   S3Client,
   GetObjectCommand,
@@ -1032,6 +1033,10 @@ export const handler: Handler = async (event, context, callback) => {
   if (event.isAsyncJob) {
     return executeFramingJob(event as AsyncJobPayload, context);
   }
+  // Script-aware framing trial (async half)
+  if (event.isDirectorJob) {
+    return executeDirector({ docClient, projectsTable: PROJECTS_TABLE, assetsTable: ASSETS_TABLE, bucket: BUCKET_NAME, projectId: event.projectId });
+  }
   // Direct Lambda-to-Lambda invocation (e.g., from generateSegments)
   if (event.isDirectBatchStart) {
     return handleStartBatch(event.projectId, event);
@@ -1050,6 +1055,27 @@ const handleApiRequest: APIGatewayProxyHandler = async (event) => {
     if (!projectId) return errorResponse(400, "Missing projectId");
 
     const body = JSON.parse(event.body || "{}");
+
+    // Script-aware framing trial: start it, or read where it stands
+    if (body.director === "start" || body.director === "status") {
+      const r =
+        body.director === "start"
+          ? await startDirector({
+              docClient,
+              lambda: lambdaClient,
+              projectsTable: PROJECTS_TABLE,
+              assetsTable: ASSETS_TABLE,
+              bucket: BUCKET_NAME,
+              functionName: SELF_FUNCTION_NAME!,
+              projectId,
+            })
+          : await directorStatus({ docClient, projectsTable: PROJECTS_TABLE, bucket: BUCKET_NAME, projectId });
+      return {
+        statusCode: r.status,
+        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        body: JSON.stringify(r.body),
+      };
+    }
 
     if (Array.isArray(body.segments)) {
       return await handleStartBatch(projectId, body);
