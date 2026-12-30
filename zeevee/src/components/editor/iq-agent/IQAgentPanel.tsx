@@ -28,6 +28,7 @@ import { BriefControls } from "./BriefControls";
 import { StoryCard } from "./StoryCard";
 import { RoughBreaksCard } from "./RoughBreaksCard";
 import { NameFixesNote } from "./NameFixesNote";
+import { LengthSplitsCard } from "./LengthSplitsCard";
 import { useStoryContext } from "@/hooks/useStoryContext";
 import { stampLabelOf } from "@/lib/runbooks";
 import { Link } from "react-router-dom";
@@ -196,6 +197,12 @@ export function IQAgentPanel({
             <RoughBreaksCard
               projectId={projectId}
               cuts={storyCtx.story?.shots?.cuts}
+              disabled={agent.isRunning}
+              onSeek={onSeek}
+            />
+            <LengthSplitsCard
+              projectId={projectId}
+              units={storyCtx.story?.map?.units}
               disabled={agent.isRunning}
               onSeek={onSeek}
             />
