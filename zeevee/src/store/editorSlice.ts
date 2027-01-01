@@ -720,6 +720,28 @@ export const editorSlice = createSlice({
       state.selectedSegmentId = newSegment.id;
       markEdited(state);
     },
+    /** Join two back-to-back parts into one: the first runs on to the second's end. */
+    joinSegments: (state, action: PayloadAction<{ firstId: string; secondId: string }>) => {
+      const first = state.segments.find((s) => s.id === action.payload.firstId);
+      const second = state.segments.find((s) => s.id === action.payload.secondId);
+      if (!first || !second || first.id === second.id) return;
+      const offset = second.startTime - first.startTime;
+      first.endTime = Math.max(first.endTime, second.endTime);
+      // The second part's framing carries on, re-timed onto the joined part
+      const theirs = second.framing?.keyframes ?? [];
+      if (theirs.length) {
+        if (!first.framing) first.framing = { ...(JSON.parse(JSON.stringify(second.framing)) as SegmentFraming), keyframes: [] };
+        const mine = first.framing.keyframes ?? [];
+        first.framing.keyframes = [
+          ...mine.filter((k) => k.time < offset - 1e-3),
+          ...theirs.map((k) => ({ ...k, id: nextId("kf-join"), time: Math.round((k.time + offset) * 1000) / 1000 })),
+        ].sort((a, b) => a.time - b.time);
+        syncLegacyFromKeyframes(first.framing);
+      }
+      state.segments = state.segments.filter((s) => s.id !== second.id);
+      if (state.selectedSegmentId === second.id) state.selectedSegmentId = first.id;
+      markEdited(state);
+    },
     deleteSegment: (state, action: PayloadAction<string>) => {
       const id = action.payload;
       state.segments = state.segments.filter((s) => s.id !== id);
@@ -1399,6 +1421,7 @@ export const {
   splitSegment,
   addSegment,
   deleteSegment,
+  joinSegments,
   setSyncing,
   markSynced,
   setAgentRunActive,

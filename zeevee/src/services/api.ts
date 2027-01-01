@@ -2,6 +2,7 @@ import type { IntroClip } from "@/lib/introClip";
 import axios from "axios";
 import type { ShowInfo } from "@/lib/showInfo";
 import type { WordEdit } from "@/remotion/captionGrouping";
+import type { FramingKeyframe } from "@/remotion/types";
 
 const API_URL = import.meta.env.VITE_API_URL;
 const AUTH_KEY = "api_password";
@@ -881,6 +882,41 @@ export const startBatchFraming = async (
     { headers: getAuthHeaders() },
   );
   return response.data;
+};
+
+/* ---- Script-aware framing (test): a second look at each shot's crop ---- */
+
+export interface FramingTrialShot {
+  n: number;
+  segmentId: string;
+  start: number;
+  end: number;
+  changed: boolean;
+  why: string;
+  who: string[];
+  stillUrl?: string;
+}
+
+export interface FramingTrial {
+  version: number;
+  status: "running" | "ready" | "failed";
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+  shotsChecked?: number;
+  shotsChanged?: number;
+  segments?: Record<string, { previous: FramingKeyframe[]; next: FramingKeyframe[] }>;
+  shots?: FramingTrialShot[];
+}
+
+export const startFramingTrial = async (projectId: string): Promise<FramingTrial | null> => {
+  const r = await axios.post(`${API_URL}/projects/${projectId}/analyze-framing`, { director: "start" }, { headers: getAuthHeaders() });
+  return (r.data?.framingTrial ?? null) as FramingTrial | null;
+};
+
+export const getFramingTrial = async (projectId: string): Promise<FramingTrial | null> => {
+  const r = await axios.post(`${API_URL}/projects/${projectId}/analyze-framing`, { director: "status" }, { headers: getAuthHeaders() });
+  return (r.data?.framingTrial ?? null) as FramingTrial | null;
 };
 
 /**
