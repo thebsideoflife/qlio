@@ -57,6 +57,7 @@ import { namedTranscriptFor } from "../utils/transcript-source";
 import { firstSegmentIdOf, introForSegment, parseIntroClip } from "../utils/introClip";
 import { loadStoryMap } from "../services/story-map/store";
 import { readSegmentMetadata } from "../services/segmentMetadataStore";
+import { seriesMetadataForCut } from "../services/youtube/forProject";
 import {
   DEFAULT_PUBLISH_OPTIONS,
   SHORTS_MAX_SECONDS,
@@ -852,23 +853,40 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
         const language = youtubeLanguage((project.captionSettings as { activeLanguage?: unknown } | undefined)?.activeLanguage, null);
         const introOffsetYt = introOffsetFor(project);
         const ordered = [...selected].sort((a, b) => a.startTime - b.startTime);
+        const built = await seriesMetadataForCut({
+          bucket: MEDIA_BUCKET,
+          asset: { ...(await readAsset(project.assetId)), assetId: project.assetId },
+          titleName: showName,
+          vertical,
+          parts: ordered.map((seg, i) => ({
+            segmentId: seg.id,
+            part: i + 1,
+            title: seg.title || `Part ${i + 1}`,
+            startTime: seg.startTime,
+            endTime: seg.endTime,
+            durationSec: Math.max(0, seg.endTime - seg.startTime) + introOffsetYt(seg.id),
+          })),
+          metadata: stored,
+        });
         const rows = ordered.map((seg, i) => {
           const duration = Math.max(0, seg.endTime - seg.startTime) + introOffsetYt(seg.id);
           const isShort = vertical && duration <= SHORTS_MAX_SECONDS;
+          const b = built.parts[i];
           const video = videoResource({
             sceneTitle: seg.title || `Part ${i + 1}`,
             series: showName,
             part: i + 1,
             total: ordered.length,
             meta: stored.find((m) => m.segmentId === seg.id),
-            options: DEFAULT_PUBLISH_OPTIONS,
+            options: { ...DEFAULT_PUBLISH_OPTIONS, categoryId: built.categoryId },
             publishAt: null,
             isShort,
             language,
           });
+          video.snippet = { ...video.snippet, title: b.title, description: b.description, tags: b.tags, categoryId: b.categoryId };
           const scene = layout.scenes.find((x) => x.segmentId === seg.id);
           return {
-            part: i + 1,
+            episode: i + 1,
             file: scene ? scene.videoPath.replace(`${layout.rootFolder}/`, "") : null,
             duration_seconds: Math.round(duration * 10) / 10,
             format: isShort ? "YouTube Short" : "Regular video",
@@ -877,11 +895,14 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
             tags: video.snippet.tags,
             category_id: video.snippet.categoryId,
             category: YOUTUBE_CATEGORIES[video.snippet.categoryId] ?? null,
-            default_language: video.snippet.defaultLanguage ?? null,
+            video_language: video.snippet.defaultLanguage ?? null,
             made_for_kids: video.status.selfDeclaredMadeForKids,
-            contains_synthetic_media: video.status.containsSyntheticMedia ?? false,
-            privacy: video.status.privacyStatus,
-            checks: videoChecks(video, duration, vertical),
+            ai_use: "No altered or synthetic content: edited from the original footage. Confirm before publishing.",
+            paid_promotion: "Answer for this title",
+            playlist: built.playlistTitle,
+            related_video: i + 1 < ordered.length ? `Ep ${i + 2}` : "Ep 1",
+            upload_as: video.status.privacyStatus,
+            checks: [...videoChecks(video, duration, vertical), ...b.checks.filter((c) => !/3:00/.test(c))],
           };
         });
         const ytFolder = `${layout.rootFolder}/${layout.rootFolder} YouTube`;
@@ -889,9 +910,12 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
           JSON.stringify(
             {
               _about:
-                "Ready for YouTube: title (100 characters max), description (5,000 bytes max), tags (500 characters max), category, language, made-for-kids and synthetic-media declarations. Shorts must be vertical and 3:00 or less. 'checks' lists anything YouTube would refuse.",
+                "YouTube metadata by the Qlio Shorts rules: 'Ep N: Hook | Title' titles, a description per episode, the series' three hashtags, one tag set for the series. Upload unlisted, set each related video to the next episode in YouTube Studio (the API can't), then switch the Shorts and the playlist to public. 'checks' lists what to fix first.",
               series: showName,
-              parts: rows,
+              hashtags: built.hashtags,
+              tags: built.tags,
+              playlist: built.playlistTitle,
+              episodes: rows,
             },
             null,
             2,
@@ -899,18 +923,18 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
           { name: `${ytFolder}/youtube-metadata.json` },
         );
         const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const header = ["part", "file", "format", "duration_seconds", "title", "description", "tags", "category", "default_language", "made_for_kids", "privacy", "checks"];
+        const header = ["episode", "file", "format", "duration_seconds", "title", "description", "tags", "category", "video_language", "made_for_kids", "upload_as", "playlist", "related_video", "checks"];
         const csv = [
           header.join(","),
           ...rows.map((r) =>
-            [r.part, r.file, r.format, r.duration_seconds, r.title, r.description, r.tags.join(", "), r.category, r.default_language, r.made_for_kids, r.privacy, r.checks.join("; ")]
+            [r.episode, r.file, r.format, r.duration_seconds, r.title, r.description, r.tags.join(", "), r.category, r.video_language, r.made_for_kids, r.upload_as, r.playlist, r.related_video, r.checks.join("; ")]
               .map(csvCell)
               .join(","),
           ),
         ].join("\r\n");
         archive.append("\uFEFF" + csv, { name: `${ytFolder}/youtube-metadata.csv` });
         const over = rows.filter((r) => r.duration_seconds > SHORTS_MAX_SECONDS && vertical);
-        if (over.length) warnings.push(`${over.map((r) => `Part ${r.part}`).join(", ")} ${over.length === 1 ? "runs" : "run"} past 3:00, too long for a YouTube Short.`);
+        if (over.length) warnings.push(`${over.map((r) => `Ep ${r.episode}`).join(", ")} ${over.length === 1 ? "runs" : "run"} past 3:00, too long for a YouTube Short.`);
       } catch (err) {
         console.warn("[PackageExport] YouTube metadata skipped:", err instanceof Error ? err.message : err);
       }

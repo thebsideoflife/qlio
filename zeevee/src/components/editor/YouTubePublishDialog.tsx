@@ -189,7 +189,8 @@ function YouTubePublishDialog({
         <DialogHeader>
           <DialogTitle>Publish to YouTube</DialogTitle>
           <DialogDescription>
-            Sign in with the Google account of the channel to publish to. The parts upload as private videos, in order; make them public in YouTube Studio.
+            Sign in with the Google account of the channel to publish to. The episodes upload unlisted, in order, into one playlist for the title. In YouTube
+            Studio, set each related video to the next episode, then switch the Shorts and the playlist to public.
           </DialogDescription>
         </DialogHeader>
 
@@ -256,6 +257,15 @@ function YouTubePublishDialog({
                     {regular.map((s) => `Part ${s.part} (${fmtDuration(s.duration)})`).join(", ")} {regular.length === 1 ? "runs" : "run"} past 3:00, so YouTube treats{" "}
                     {regular.length === 1 ? "it" : "them"} as regular videos, not Shorts.
                   </Notice>
+                )}
+                {publishable.some((s) => s.youtubeTitle) && (
+                  <ol className="space-y-1 rounded-md border border-border p-2.5 text-xs">
+                    {publishable.map((s) => (
+                      <li key={s.segmentId} className="truncate" title={s.youtubeTitle ?? s.title}>
+                        {s.youtubeTitle ?? s.title}
+                      </li>
+                    ))}
+                  </ol>
                 )}
                 <p className="text-xs text-muted-foreground">
                   {status.captionsBurnedIn

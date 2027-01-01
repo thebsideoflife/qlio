@@ -23,9 +23,10 @@ export interface PublishOptions {
   titleStyle: "scene" | "series" | "search";
 }
 
-/** "Just publish": every part goes up private, in series order, titled "Scene | Series, Part N"; the producer changes anything else in YouTube Studio. */
+/** "Just publish": every part goes up unlisted, in series order, titled "Scene | Series, Part N"; the producer changes anything else in YouTube Studio. */
 export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
-  privacy: "private",
+  // The rules: upload everything unlisted, check it, then switch the Shorts and the playlist to public
+  privacy: "unlisted",
   schedule: { mode: "now" },
   playlist: { mode: "none" },
   madeForKids: false,
@@ -86,9 +87,8 @@ export function videoDescription(meta: StoredSegmentMetadata | undefined, series
   const tags = (pkg?.hashtags ?? [])
     .map((h) => clean(h).replace(/^#?/, "#").replace(/\s+/g, ""))
     .filter((h) => h.length > 1)
-    .slice(0, isShort ? 4 : 5);
-  // #Shorts helps YouTube place a Short; YouTube shows the first three hashtags above the title
-  if (isShort && !tags.some((h) => h.toLowerCase() === "#shorts")) tags.push("#Shorts");
+    // House rules: three hashtags (YouTube shows up to three beside the title)
+    .slice(0, 3);
   const hashtags = tags.join(" ");
   const lines = [body, clean(series) ? `${clean(series)}, Part ${part} of ${total}.` : `Part ${part} of ${total}.`, hashtags].filter(Boolean);
   return cutBytes(lines.join("\n\n"), 5000);

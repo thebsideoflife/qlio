@@ -23,6 +23,7 @@ import { getMyChannel } from "../services/youtube/api";
 import { isConfigured, YouTubeNotConfigured } from "../services/youtube/secrets";
 import { detailKey, readDetail, STALE_MS, tally, updateSummary, writeDetail, type PublishJobDetail, type PublishJobSummary, type PublishScene } from "../services/youtube/job";
 import { youtubeLanguage } from "../services/youtube/metadata";
+import { seriesMetadataForCut } from "../services/youtube/forProject";
 import { DEFAULT_PUBLISH_OPTIONS, SHORTS_MAX_SECONDS } from "../services/youtube/metadata";
 import { readSegmentMetadata } from "../services/segmentMetadataStore";
 import { computeSegmentRenderFingerprint, RENDER_PIPELINE_VERSION } from "../utils/segmentRenderFingerprint";
@@ -103,7 +104,7 @@ async function loadProject(projectId: string): Promise<ProjectRow | null> {
 
 /** Each part in story order with whether its exported file is current (same fingerprint as the Export page). */
 async function readiness(project: ProjectRow) {
-  const asset = (await doc.send(new GetCommand({ TableName: ASSETS_TABLE, Key: { assetId: project.assetId }, ProjectionExpression: "transcriptionVersion, title, showInfo, originalName" }))).Item ?? {};
+  const asset = (await doc.send(new GetCommand({ TableName: ASSETS_TABLE, Key: { assetId: project.assetId }, ProjectionExpression: "assetId, transcriptionVersion, title, showInfo, originalName, titleFacts, nameFixes, #category", ExpressionAttributeNames: { "#category": "category" } }))).Item ?? {};
   const captionSettings = mergeCaptionSettings(DEFAULT_CAPTION_SETTINGS, project.captionSettings as never);
   const globalFraming = project.globalFraming ?? { aspectRatio: "9:16", enabled: true };
   const vertical = globalFraming.enabled !== false && (globalFraming.aspectRatio === "9:16" || globalFraming.aspectRatio === "1:1" || Boolean(globalFraming.squareTop));
@@ -128,6 +129,8 @@ async function readiness(project: ProjectRow) {
       segmentId: s.id,
       part: i + 1,
       title: s.title || `Part ${i + 1}`,
+      startTime: s.startTime,
+      endTime: s.endTime,
       duration,
       isShort: vertical && duration <= SHORTS_MAX_SECONDS,
       rendered: Boolean(render?.key),
@@ -139,7 +142,7 @@ async function readiness(project: ProjectRow) {
   const showInfo = (asset.showInfo ?? {}) as { series?: string };
   const series = (typeof showInfo.series === "string" && showInfo.series.trim()) || (typeof asset.title === "string" ? asset.title : "") || project.title || "";
   const language = youtubeLanguage((captionSettings as { activeLanguage?: unknown }).activeLanguage, null);
-  return { scenes, vertical, captionsBurnedIn: captionSettings.enabled === true, series, language };
+  return { scenes, vertical, captionsBurnedIn: captionSettings.enabled === true, series, language, asset, metadata };
 }
 
 const ACTIVE = new Set(["queued", "uploading"]);
@@ -149,11 +152,28 @@ async function projectStatus(projectId: string) {
   const project = await loadProject(projectId);
   if (!project) return json(404, { error: "Project not found" });
   const [ready, configured] = await Promise.all([readiness(project), isConfigured()]);
+  const preview = new Map<string, string>();
+  try {
+    const built = await seriesMetadataForCut({
+      bucket: BUCKET_NAME,
+      asset: ready.asset,
+      titleName: ready.series,
+      vertical: ready.vertical,
+      parts: ready.scenes.map((s) => ({ segmentId: s.segmentId, part: s.part, title: s.title, startTime: s.startTime, endTime: s.endTime, durationSec: s.duration })),
+      metadata: ready.metadata,
+    });
+    for (const s of ready.scenes) {
+      const b = built.parts.find((x) => x.part === s.part);
+      if (b) preview.set(s.segmentId, b.title);
+    }
+  } catch {
+    /* titles are a preview only */
+  }
   const summary = project.youtubePublishJob ?? null;
   const detail = summary ? await readDetail(BUCKET_NAME, summary.detailKey) : null;
   return json(200, {
     configured,
-    scenes: ready.scenes.map(({ render: _r, thumbnailKey: _t, ...s }) => s),
+    scenes: ready.scenes.map(({ render: _r, thumbnailKey: _t, ...s }) => ({ ...s, youtubeTitle: preview.get(s.segmentId) ?? null })),
     vertical: ready.vertical,
     captionsBurnedIn: ready.captionsBurnedIn,
     series: ready.series,
@@ -279,9 +299,22 @@ async function oauthCallback(event: APIGatewayProxyEvent): Promise<APIGatewayPro
     const jobId = randomUUID();
     const now = new Date().toISOString();
     const key = detailKey(purpose.projectId, jobId);
-    const scenes: PublishScene[] = chosen.map((s, i) => ({
+    // Metadata by the series rules: "Ep N: Hook | Title", episode numbers from the full cut
+    const built = await seriesMetadataForCut({
+      bucket: BUCKET_NAME,
+      asset: ready.asset,
+      titleName: ready.series,
+      vertical: ready.vertical,
+      parts: chosen.map((s) => ({ segmentId: s.segmentId, part: s.part, title: s.title, startTime: s.startTime, endTime: s.endTime, durationSec: s.duration })),
+      metadata: ready.metadata,
+    });
+    const scenes: PublishScene[] = chosen.map((s) => ({
       segmentId: s.segmentId,
-      part: i + 1,
+      part: s.part,
+      video: (() => {
+        const b = built.parts.find((x) => x.part === s.part)!;
+        return { title: b.title, description: b.description, tags: b.tags, categoryId: b.categoryId };
+      })(),
       title: s.title,
       duration: s.duration,
       isShort: s.isShort,
@@ -289,7 +322,7 @@ async function oauthCallback(event: APIGatewayProxyEvent): Promise<APIGatewayPro
       thumbnailKey: s.thumbnailKey,
       status: "pending",
     }));
-    const detail: PublishJobDetail = { jobId, projectId: purpose.projectId, channelId: channel.channelId, options: DEFAULT_PUBLISH_OPTIONS, series: ready.series, language: ready.language, playlistId: null, scenes };
+    const detail: PublishJobDetail = { jobId, projectId: purpose.projectId, channelId: channel.channelId, options: { ...DEFAULT_PUBLISH_OPTIONS, categoryId: built.categoryId, playlist: { mode: "create", title: built.playlistTitle } }, series: ready.series, language: ready.language, playlistId: null, scenes };
     await writeDetail(BUCKET_NAME, key, detail);
     const summary: PublishJobSummary = {
       jobId,
