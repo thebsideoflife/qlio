@@ -41,6 +41,8 @@ export interface PublishJobDetail {
   channelId: string;
   options: PublishOptions;
   series: string;
+  /** BCP-47 language of the titles, descriptions and audio ("en"). */
+  language?: string;
   playlistId?: string | null;
   scenes: PublishScene[];
 }

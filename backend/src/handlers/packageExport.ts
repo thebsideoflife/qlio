@@ -55,6 +55,17 @@ import {
 } from "../utils/thumbnail-export-files";
 import { namedTranscriptFor } from "../utils/transcript-source";
 import { firstSegmentIdOf, introForSegment, parseIntroClip } from "../utils/introClip";
+import { loadStoryMap } from "../services/story-map/store";
+import { readSegmentMetadata } from "../services/segmentMetadataStore";
+import {
+  DEFAULT_PUBLISH_OPTIONS,
+  SHORTS_MAX_SECONDS,
+  YOUTUBE_CATEGORIES,
+  videoChecks,
+  videoResource,
+  youtubeLanguage,
+} from "../services/youtube/metadata";
+import { storyMapSvg } from "../services/story-map/image";
 import { showSlug } from "../services/thumbnails/frameMath";
 import type { StoredThumbnailSet } from "../services/thumbnails/setPass";
 import { hydrateSegmentMetadata } from "../services/segmentMetadataStore";
@@ -832,6 +843,101 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
       });
     }
 
+    // YouTube-ready metadata for each part (the same fields "Publish to YouTube" sends), checked against YouTube's rules
+    if (body.metadataDocument) {
+      try {
+        const stored = await readSegmentMetadata(project);
+        const gf = (project.globalFraming ?? {}) as { enabled?: boolean; aspectRatio?: string; squareTop?: boolean };
+        const vertical = gf.enabled !== false && (gf.aspectRatio === "9:16" || gf.aspectRatio === "1:1" || Boolean(gf.squareTop));
+        const language = youtubeLanguage((project.captionSettings as { activeLanguage?: unknown } | undefined)?.activeLanguage, null);
+        const introOffsetYt = introOffsetFor(project);
+        const ordered = [...selected].sort((a, b) => a.startTime - b.startTime);
+        const rows = ordered.map((seg, i) => {
+          const duration = Math.max(0, seg.endTime - seg.startTime) + introOffsetYt(seg.id);
+          const isShort = vertical && duration <= SHORTS_MAX_SECONDS;
+          const video = videoResource({
+            sceneTitle: seg.title || `Part ${i + 1}`,
+            series: showName,
+            part: i + 1,
+            total: ordered.length,
+            meta: stored.find((m) => m.segmentId === seg.id),
+            options: DEFAULT_PUBLISH_OPTIONS,
+            publishAt: null,
+            isShort,
+            language,
+          });
+          const scene = layout.scenes.find((x) => x.segmentId === seg.id);
+          return {
+            part: i + 1,
+            file: scene ? scene.videoPath.replace(`${layout.rootFolder}/`, "") : null,
+            duration_seconds: Math.round(duration * 10) / 10,
+            format: isShort ? "YouTube Short" : "Regular video",
+            title: video.snippet.title,
+            description: video.snippet.description,
+            tags: video.snippet.tags,
+            category_id: video.snippet.categoryId,
+            category: YOUTUBE_CATEGORIES[video.snippet.categoryId] ?? null,
+            default_language: video.snippet.defaultLanguage ?? null,
+            made_for_kids: video.status.selfDeclaredMadeForKids,
+            contains_synthetic_media: video.status.containsSyntheticMedia ?? false,
+            privacy: video.status.privacyStatus,
+            checks: videoChecks(video, duration, vertical),
+          };
+        });
+        const ytFolder = `${layout.rootFolder}/${layout.rootFolder} YouTube`;
+        archive.append(
+          JSON.stringify(
+            {
+              _about:
+                "Ready for YouTube: title (100 characters max), description (5,000 bytes max), tags (500 characters max), category, language, made-for-kids and synthetic-media declarations. Shorts must be vertical and 3:00 or less. 'checks' lists anything YouTube would refuse.",
+              series: showName,
+              parts: rows,
+            },
+            null,
+            2,
+          ),
+          { name: `${ytFolder}/youtube-metadata.json` },
+        );
+        const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const header = ["part", "file", "format", "duration_seconds", "title", "description", "tags", "category", "default_language", "made_for_kids", "privacy", "checks"];
+        const csv = [
+          header.join(","),
+          ...rows.map((r) =>
+            [r.part, r.file, r.format, r.duration_seconds, r.title, r.description, r.tags.join(", "), r.category, r.default_language, r.made_for_kids, r.privacy, r.checks.join("; ")]
+              .map(csvCell)
+              .join(","),
+          ),
+        ].join("\r\n");
+        archive.append("\uFEFF" + csv, { name: `${ytFolder}/youtube-metadata.csv` });
+        const over = rows.filter((r) => r.duration_seconds > SHORTS_MAX_SECONDS && vertical);
+        if (over.length) warnings.push(`${over.map((r) => `Part ${r.part}`).join(", ")} ${over.length === 1 ? "runs" : "run"} past 3:00, too long for a YouTube Short.`);
+      } catch (err) {
+        console.warn("[PackageExport] YouTube metadata skipped:", err instanceof Error ? err.message : err);
+      }
+    }
+
+    // The Narrative IQ story map as a picture, beside the metadata
+    let storyImagePath: string | null = null;
+    if (body.metadataDocument && project.assetId) {
+      try {
+        const map = await loadStoryMap(MEDIA_BUCKET, String(project.assetId));
+        if (map?.units?.length) {
+          const ordered = [...selected].sort((a, b) => a.startTime - b.startTime);
+          const svg = storyMapSvg({
+            map,
+            title: projectTitle,
+            parts: ordered.map((s, i) => ({ n: i + 1, start: s.startTime, end: s.endTime, title: s.title || "" })),
+          });
+          const { svgToPng } = await import("../services/story-map/png");
+          storyImagePath = `${layout.posterFolder}/${layout.baseName} narrative-iq.png`;
+          archive.append(await svgToPng(svg), { name: `${layout.rootFolder}/${storyImagePath}` });
+        }
+      } catch (err) {
+        console.warn("[PackageExport] story map image skipped:", err instanceof Error ? err.message : err);
+        warnings.push("Skipped the Narrative IQ image: it couldn't be drawn.");
+      }
+    }
+
     if (body.metadataDocument) {
       const localized = localizeExportMetadataDocument(
         body.metadataDocument,
@@ -846,6 +952,7 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
       const byId = new Map(layout.scenes.map((s) => [s.segmentId, s]));
       const withFields = {
         ...localized,
+        ...(storyImagePath ? { story_map_image: storyImagePath } : {}),
         scenes: localized.scenes.map((scene) => {
           const entry = byId.get(scene.segmentId);
           return entry ? { ...scene, compact_thumbnail: compactThumbnail(entry.thumbnailFilename) } : scene;

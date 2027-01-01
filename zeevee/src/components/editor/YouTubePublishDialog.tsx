@@ -8,7 +8,11 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, XCircle, Youtube } from "lucide-react";
+import { useDispatch, useSelector } from "react-redux";
 import { Button } from "@/components/ui/button";
+import type { RootState } from "@/store/store";
+import { finalizeSegmentEdit, updateSegmentTime } from "@/store/editorSlice";
+import { SHORTS_MAX_SEC, shortsTrimEnd } from "@/lib/shortsTrim";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   cancelYouTubePublish,
@@ -116,8 +120,37 @@ function YouTubePublishDialog({
     const wanted = new Set(segmentIds);
     return status.scenes.filter((s) => wanted.size === 0 || wanted.has(s.segmentId));
   }, [status, segmentIds]);
-  const needsRender = chosen.filter((s) => !s.current);
-  const regular = chosen.filter((s) => !s.isShort);
+  // A vertical cut goes up as Shorts: parts past 3:00 are held back until trimmed
+  const tooLong = useMemo(
+    () => (status?.vertical ? chosen.filter((s) => s.duration > SHORTS_MAX_SEC + 0.05) : []),
+    [status?.vertical, chosen],
+  );
+  const publishable = chosen.filter((s) => !tooLong.includes(s));
+  const needsRender = publishable.filter((s) => !s.current);
+  const regular = publishable.filter((s) => !s.isShort);
+  const dispatch = useDispatch();
+  const editorSegments = useSelector((st: RootState) => st.editor.segments);
+  const words = useSelector((st: RootState) => st.editor.sourceWords);
+  const trims = useMemo(
+    () =>
+      new Map(
+        tooLong.map((s) => {
+          const seg = editorSegments.find((e) => e.id === s.segmentId);
+          const intro = seg ? Math.max(0, s.duration - (seg.endTime - seg.startTime)) : 0;
+          return [s.segmentId, seg ? shortsTrimEnd(seg, words, intro) : null] as const;
+        }),
+      ),
+    [tooLong, editorSegments, words],
+  );
+  const [trimmed, setTrimmed] = useState<string[]>([]);
+  const trim = (segmentId: string) => {
+    const seg = editorSegments.find((e) => e.id === segmentId);
+    const end = trims.get(segmentId);
+    if (!seg || end == null) return;
+    dispatch(updateSegmentTime({ id: seg.id, start: seg.startTime, end }));
+    dispatch(finalizeSegmentEdit());
+    setTrimmed((t) => [...t, segmentId]);
+  };
 
   const signIn = async (kind: "publish" | "resume") => {
     setBusy(kind);
@@ -125,7 +158,7 @@ function YouTubePublishDialog({
     try {
       window.location.href =
         kind === "publish"
-          ? await startYouTubePublish(projectId, { segmentIds: chosen.map((s) => s.segmentId), returnTo: returnAddress() })
+          ? await startYouTubePublish(projectId, { segmentIds: publishable.map((s) => s.segmentId), returnTo: returnAddress() })
           : await resumeYouTubePublish(projectId, returnAddress());
     } catch (err) {
       setActionError(youtubeError(err));
@@ -179,9 +212,40 @@ function YouTubePublishDialog({
             ) : (
               <section className="space-y-2">
                 <p className="font-medium">
-                  {chosen.length} part{chosen.length === 1 ? "" : "s"}
-                  {regular.length === 0 ? ", as Shorts" : regular.length === chosen.length ? ", as regular videos" : ""}
+                  {publishable.length} part{publishable.length === 1 ? "" : "s"}
+                  {regular.length === 0 ? ", as Shorts" : regular.length === publishable.length ? ", as regular videos" : ""}
                 </p>
+                {tooLong.length > 0 && (
+                  <Notice tone="warn">
+                    <p>
+                      YouTube Shorts can be up to 3:00, so {tooLong.length === 1 ? "this part is" : "these parts are"} held back. Trim{" "}
+                      {tooLong.length === 1 ? "it" : "them"} to fit, then export again.
+                    </p>
+                    <ul className="mt-2 space-y-1.5">
+                      {tooLong.map((s) => {
+                        const end = trims.get(s.segmentId);
+                        const seg = editorSegments.find((e) => e.id === s.segmentId);
+                        const fitted = end != null && seg ? s.duration - (seg.endTime - end) : null;
+                        return (
+                          <li key={s.segmentId} className="flex items-center justify-between gap-2">
+                            <span>
+                              Part {s.part}: {fmtDuration(s.duration)}
+                            </span>
+                            {trimmed.includes(s.segmentId) ? (
+                              <span className="text-xs">Trimmed. Export again to publish it.</span>
+                            ) : end != null && fitted != null ? (
+                              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => trim(s.segmentId)}>
+                                Trim to {fmtDuration(fitted)}
+                              </Button>
+                            ) : (
+                              <span className="text-xs">Trim it in Studio</span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </Notice>
+                )}
                 {needsRender.length > 0 && (
                   <Notice tone="warn">
                     {needsRender.length} part{needsRender.length === 1 ? " has" : "s have"} changed since the last export. Export again, then publish.
@@ -209,9 +273,9 @@ function YouTubePublishDialog({
             Close
           </Button>
           {status?.configured && !jobRunning && (
-            <Button onClick={() => void signIn("publish")} disabled={busy !== null || chosen.length === 0 || needsRender.length > 0}>
+            <Button onClick={() => void signIn("publish")} disabled={busy !== null || publishable.length === 0 || needsRender.length > 0}>
               {busy === "publish" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Youtube className="h-4 w-4 mr-2" />}
-              {job && showJob ? "Publish again" : `Sign in and publish ${chosen.length} part${chosen.length === 1 ? "" : "s"}`}
+              {job && showJob ? "Publish again" : `Sign in and publish ${publishable.length} part${publishable.length === 1 ? "" : "s"}`}
             </Button>
           )}
         </DialogFooter>
@@ -297,7 +361,7 @@ function Notice({ tone, children }: { tone: "warn" | "error" | "info"; children:
   return (
     <div className={`flex items-start gap-2 rounded-md border px-3 py-2 text-xs ${styles}`}>
       {tone !== "info" && <Icon className="h-3.5 w-3.5 mt-0.5 shrink-0" />}
-      <span>{children}</span>
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }

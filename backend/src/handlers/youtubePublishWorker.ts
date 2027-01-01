@@ -126,6 +126,7 @@ export const handler = async (event: WorkerEvent) => {
           options: detail.options,
           publishAt: scene.publishAt,
           isShort: scene.isShort,
+          language: detail.language,
         });
         let result: { videoId: string };
         try {

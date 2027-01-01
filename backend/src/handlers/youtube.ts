@@ -22,6 +22,7 @@ import { consumeState, exchangeCode, revoke, safeReturnTo, startSignIn, YOUTUBE_
 import { getMyChannel } from "../services/youtube/api";
 import { isConfigured, YouTubeNotConfigured } from "../services/youtube/secrets";
 import { detailKey, readDetail, STALE_MS, tally, updateSummary, writeDetail, type PublishJobDetail, type PublishJobSummary, type PublishScene } from "../services/youtube/job";
+import { youtubeLanguage } from "../services/youtube/metadata";
 import { DEFAULT_PUBLISH_OPTIONS, SHORTS_MAX_SECONDS } from "../services/youtube/metadata";
 import { readSegmentMetadata } from "../services/segmentMetadataStore";
 import { computeSegmentRenderFingerprint, RENDER_PIPELINE_VERSION } from "../utils/segmentRenderFingerprint";
@@ -137,7 +138,8 @@ async function readiness(project: ProjectRow) {
   });
   const showInfo = (asset.showInfo ?? {}) as { series?: string };
   const series = (typeof showInfo.series === "string" && showInfo.series.trim()) || (typeof asset.title === "string" ? asset.title : "") || project.title || "";
-  return { scenes, vertical, captionsBurnedIn: captionSettings.enabled === true, series };
+  const language = youtubeLanguage((captionSettings as { activeLanguage?: unknown }).activeLanguage, null);
+  return { scenes, vertical, captionsBurnedIn: captionSettings.enabled === true, series, language };
 }
 
 const ACTIVE = new Set(["queued", "uploading"]);
@@ -186,6 +188,14 @@ async function startPublish(projectId: string, body: Record<string, unknown>) {
   const wanted = Array.isArray(body.segmentIds) && body.segmentIds.length ? new Set(body.segmentIds.map(String)) : null;
   const chosen = ready.scenes.filter((s) => !wanted || wanted.has(s.segmentId));
   if (!chosen.length) return json(400, { error: "No parts to publish" });
+  // A vertical cut goes up as Shorts, which YouTube caps at 3:00
+  const tooLong = ready.vertical ? chosen.filter((s) => s.duration > SHORTS_MAX_SECONDS + 0.05) : [];
+  if (tooLong.length) {
+    return json(409, {
+      error: `${tooLong.map((s) => `Part ${s.part}`).join(", ")} ${tooLong.length === 1 ? "runs" : "run"} past 3:00, the YouTube Shorts limit. Trim ${tooLong.length === 1 ? "it" : "them"}, or publish the other parts.`,
+      code: "too_long",
+    });
+  }
   const notReady = chosen.filter((s) => !s.current);
   if (notReady.length) {
     return json(409, {
@@ -279,7 +289,7 @@ async function oauthCallback(event: APIGatewayProxyEvent): Promise<APIGatewayPro
       thumbnailKey: s.thumbnailKey,
       status: "pending",
     }));
-    const detail: PublishJobDetail = { jobId, projectId: purpose.projectId, channelId: channel.channelId, options: DEFAULT_PUBLISH_OPTIONS, series: ready.series, playlistId: null, scenes };
+    const detail: PublishJobDetail = { jobId, projectId: purpose.projectId, channelId: channel.channelId, options: DEFAULT_PUBLISH_OPTIONS, series: ready.series, language: ready.language, playlistId: null, scenes };
     await writeDetail(BUCKET_NAME, key, detail);
     const summary: PublishJobSummary = {
       jobId,

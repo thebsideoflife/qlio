@@ -86,6 +86,8 @@ export interface ExportPackageLayout {
   thumbnailFolder: string;
   posterFolder: string;
   posterFilename: string;
+  /** The title as files are named ("Remembering Hayden Panettiere"); folders add "Qlio_". */
+  baseName: string;
   posterPath: string;
   videoFolder: string;
   metadataFilename: string;
@@ -153,6 +155,7 @@ export function buildExportPackageLayout(params: {
     thumbnailFolder,
     posterFolder,
     posterFilename,
+    baseName,
     posterPath: `${rootFolder}/${posterFolder}/${posterFilename}`,
     videoFolder,
     metadataFilename,

@@ -66,12 +66,14 @@ export async function getMyChannel(token: string): Promise<MyChannel> {
 }
 
 export interface VideoResource {
-  snippet: { title: string; description: string; tags: string[]; categoryId: string; defaultLanguage?: string };
+  snippet: { title: string; description: string; tags: string[]; categoryId: string; defaultLanguage?: string; defaultAudioLanguage?: string };
   status: {
     privacyStatus: "public" | "unlisted" | "private";
     publishAt?: string;
     selfDeclaredMadeForKids: boolean;
     embeddable: boolean;
+    /** YouTube's altered-or-synthetic disclosure: cut from real footage, nothing generated. */
+    containsSyntheticMedia?: boolean;
   };
 }
 
