@@ -186,6 +186,12 @@ export const updateAsset = async (
   return response.data;
 };
 
+/** Restart processing for a title that failed or stalled. */
+export const reprocessAsset = async (assetId: string) => {
+  const response = await axios.patch(`${API_URL}/assets/${assetId}`, { reprocess: true }, { headers: getAuthHeaders() });
+  return response.data;
+};
+
 export interface PosterResult {
   tmdbId: number;
   mediaType: "movie" | "tv";

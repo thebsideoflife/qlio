@@ -16,7 +16,16 @@ export interface Asset {
     | "indexing"
     | "completed"
     | "failed"
-    | "READY";
+    | "READY"
+    | "SPLITTING"
+    | "SPLIT_COMPLETE"
+    | "SPLIT_FAILED"
+    | "INDEXING"
+    | "INDEX_FAILED"
+    | "PROCESSING";
+  /** Why processing failed, when it did. */
+  processingError?: string;
+  updatedAt?: string;
   format: string;
   size: string;
   segmentCount: number;
