@@ -12,6 +12,7 @@
  * tracks), private, titled "Scene | Series, Part N". Everything else is changed
  * in YouTube Studio.
  */
+import { burnedCaptionSettings } from "../utils/caption-placement";
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
@@ -142,7 +143,18 @@ async function readiness(project: ProjectRow) {
   const showInfo = (asset.showInfo ?? {}) as { series?: string };
   const series = (typeof showInfo.series === "string" && showInfo.series.trim()) || (typeof asset.title === "string" ? asset.title : "") || project.title || "";
   const language = youtubeLanguage((captionSettings as { activeLanguage?: unknown }).activeLanguage, null);
-  return { scenes, vertical, captionsBurnedIn: captionSettings.enabled === true, series, language, asset, metadata };
+  const burned = burnedCaptionSettings(captionSettings);
+  return {
+    scenes,
+    vertical,
+    captionsBurnedIn: burned.enabled === true,
+    // Burned-in captions placed clear of the Shorts buttons and title
+    captionsShortsSafe: burned.enabled === true && (captionSettings as { placement?: unknown }).placement === "shorts",
+    series,
+    language,
+    asset,
+    metadata,
+  };
 }
 
 const ACTIVE = new Set(["queued", "uploading"]);
@@ -176,6 +188,7 @@ async function projectStatus(projectId: string) {
     scenes: ready.scenes.map(({ render: _r, thumbnailKey: _t, ...s }) => ({ ...s, youtubeTitle: preview.get(s.segmentId) ?? null })),
     vertical: ready.vertical,
     captionsBurnedIn: ready.captionsBurnedIn,
+    captionsShortsSafe: ready.captionsShortsSafe,
     series: ready.series,
     job: summary
       ? {

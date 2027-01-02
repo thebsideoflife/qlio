@@ -11,7 +11,7 @@ import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, XCircle, Youtube } 
 import { useDispatch, useSelector } from "react-redux";
 import { Button } from "@/components/ui/button";
 import type { RootState } from "@/store/store";
-import { finalizeSegmentEdit, updateSegmentTime } from "@/store/editorSlice";
+import { finalizeSegmentEdit, setCaptionExportChoice, updateSegmentTime } from "@/store/editorSlice";
 import { SHORTS_MAX_SEC, shortsTrimEnd } from "@/lib/shortsTrim";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -143,6 +143,7 @@ function YouTubePublishDialog({
     [tooLong, editorSegments, words],
   );
   const [trimmed, setTrimmed] = useState<string[]>([]);
+  const [placedForShorts, setPlacedForShorts] = useState(false);
   const trim = (segmentId: string) => {
     const seg = editorSegments.find((e) => e.id === segmentId);
     const end = trims.get(segmentId);
@@ -266,6 +267,29 @@ function YouTubePublishDialog({
                       </li>
                     ))}
                   </ol>
+                )}
+                {status.vertical && status.captionsBurnedIn && !status.captionsShortsSafe && (
+                  <Notice tone="warn">
+                    <p>
+                      The captions sit where YouTube's side buttons and title cover them on a Short. Place them for Shorts, then
+                      export again.
+                    </p>
+                    {placedForShorts ? (
+                      <p className="mt-1.5 text-xs">Placed for Shorts. Export again to publish with the new position.</p>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-2 h-7 text-xs"
+                        onClick={() => {
+                          dispatch(setCaptionExportChoice({ placement: "shorts" }));
+                          setPlacedForShorts(true);
+                        }}
+                      >
+                        Place captions for Shorts
+                      </Button>
+                    )}
+                  </Notice>
                 )}
                 <p className="text-xs text-muted-foreground">
                   {status.captionsBurnedIn

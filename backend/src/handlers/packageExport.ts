@@ -3,6 +3,7 @@ import type {
   APIGatewayProxyResult,
   Handler,
 } from "aws-lambda";
+import { captionFilesWanted } from "../utils/caption-placement";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
   DynamoDBDocumentClient,
@@ -153,6 +154,11 @@ function shiftCues<T extends { start: number; end: number }>(cues: T[], by: numb
   if (!by) return cues;
   const r = (n: number) => Math.round(n * 1000) / 1000;
   return cues.map((c) => ({ ...c, start: r(c.start + by), end: r(c.end + by) }));
+}
+
+/** Caption files beside each video: asked for in the request, or the cut's captions go out as files. */
+function captionFilesFor(body: { captionFiles?: boolean }, project: Record<string, unknown>): boolean {
+  return body.captionFiles === true || captionFilesWanted((project.captionSettings ?? {}) as { delivery?: unknown });
 }
 
 function wantsCaptionText(options: AeoFileOptions | undefined): boolean {
@@ -428,12 +434,12 @@ async function handleStart(
       ...(body.includeThumbnails !== false
         ? { thumbnailRevision: thumbnailRevision(project) }
         : {}),
-      ...(wantsAeoFiles(body.aeoFiles) || body.captionFiles
+      ...(wantsAeoFiles(body.aeoFiles) || captionFilesFor(body, project)
         ? {
             aeoFiles: wantsAeoFiles(body.aeoFiles) ? body.aeoFiles : undefined,
-            captionFiles: body.captionFiles === true,
+            captionFiles: captionFilesFor(body, project),
             captionRevision:
-              body.captionFiles || wantsCaptionText(body.aeoFiles ?? {})
+              captionFilesFor(body, project) || wantsCaptionText(body.aeoFiles ?? {})
                 ? captionRevision(project, await readAsset(project.assetId))
                 : undefined,
           }
@@ -814,7 +820,7 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
       }
     }
 
-    if (body.captionFiles) {
+    if (captionFilesFor(body, project)) {
       // Captions as files beside each video (same name), for players that show their own
       const introOffset = introOffsetFor(project);
       const lines = await loadCaptionLines(project, await readAsset(project.assetId));

@@ -1,4 +1,5 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
+import { burnedCaptionSettings } from "../utils/caption-placement";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
   DynamoDBDocumentClient,
@@ -409,7 +410,8 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     transcriptionCandidates,
     transcriptionVersion,
     segments,
-    captionSettings,
+    // As burned in: none when captions go out as files only; placed for Shorts when asked
+    captionSettings: burnedCaptionSettings(captionSettings),
     globalFraming,
     introClip,
     introFirstSegmentId,

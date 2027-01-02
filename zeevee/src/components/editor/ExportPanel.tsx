@@ -21,7 +21,9 @@ import {
   setProjectThumbnailUrl,
   markSynced,
   updateSegmentTitle,
+  setCaptionExportChoice,
 } from "@/store/editorSlice";
+import { captionFilesWanted, type CaptionDelivery } from "@/remotion/captionPlacement";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -125,7 +127,6 @@ interface AeoFlags {
   contentRating: boolean;
 }
 
-type CaptionDelivery = "burned" | "files" | "both";
 
 const DEFAULT_AEO_FLAGS: AeoFlags = {
   seriesEpisode: true,
@@ -212,35 +213,16 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
   const studioCaptionSettings = useSelector(
     (state: RootState) => state.editor.captionSettings,
   );
-  // How captions are delivered: burned into the video, as caption files beside
-  // it, or both. Remembered per cut in this browser.
-  const deliveryKey = `qlio.captionDelivery.${projectId}`;
-  const [captionDelivery, setCaptionDeliveryState] = useState<CaptionDelivery>(() => {
-    try {
-      const v = localStorage.getItem(deliveryKey);
-      if (v === "burned" || v === "files" || v === "both") return v;
-    } catch {
-      /* default below */
-    }
-    return "burned";
-  });
+  // How captions go out (burned in, as files, or both) and where they sit are saved with the
+  // cut's caption settings, so Studio, the export and "Publish to YouTube" all agree
+  const captionSettings = studioCaptionSettings;
+  const captionDelivery: CaptionDelivery = studioCaptionSettings.delivery ?? "burned";
+  const captionPlacement = studioCaptionSettings.placement ?? "studio";
   const setCaptionDelivery = useCallback(
-    (v: CaptionDelivery) => {
-      setCaptionDeliveryState(v);
-      try {
-        localStorage.setItem(deliveryKey, v);
-      } catch {
-        /* per-browser convenience only */
-      }
-    },
-    [deliveryKey],
+    (v: CaptionDelivery) => dispatch(setCaptionExportChoice({ delivery: v })),
+    [dispatch],
   );
-  // Renders follow the choice: no burned-in captions when they go out as files
-  const captionSettings = useMemo(
-    () => ({ ...studioCaptionSettings, enabled: captionDelivery !== "files" }),
-    [studioCaptionSettings, captionDelivery],
-  );
-  const captionFiles = captionDelivery !== "burned";
+  const captionFiles = captionFilesWanted(studioCaptionSettings);
   const globalFraming = useSelector(
     (state: RootState) => state.editor.globalFraming,
   );
@@ -2205,6 +2187,24 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
                     ]}
                     disabled={isProcessing}
                   />
+                  {captionDelivery !== "files" && (
+                    <label className="mt-3 flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={captionPlacement === "shorts"}
+                        disabled={isProcessing}
+                        onChange={(e) => dispatch(setCaptionExportChoice({ placement: e.target.checked ? "shorts" : "studio" }))}
+                      />
+                      <span>
+                        Place for YouTube Shorts
+                        <span className="block text-xs text-muted-foreground">
+                          Moves captions up and left, clear of YouTube's side buttons and the title at the bottom. Studio's preview shows
+                          where they'll sit.
+                        </span>
+                      </span>
+                    </label>
+                  )}
                 </ConfigSection>
 
                 <Separator />

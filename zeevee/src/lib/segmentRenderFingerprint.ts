@@ -6,6 +6,7 @@ import type {
 import { getEffectiveKeyframes } from "@/remotion/types";
 import type { WordEdit } from "@/remotion/captionGrouping";
 import type { Segment } from "@/store/editorSlice";
+import { burnedCaptionSettings } from "@/remotion/captionPlacement";
 
 // Keep in lockstep with backend/src/utils/segmentRenderFingerprint.ts. Bump
 // when a Remotion bundle change alters output without changing project inputs.
@@ -63,21 +64,23 @@ export function computeSegmentRenderFingerprint(
   /** The clip this part opens with; only present when there is one, so parts without it hash as before. */
   intro?: { key: string; durationSec: number } | null,
 ): string {
+  const burned = burnedCaptionSettings(captionSettings);
   const payload = {
     renderPipelineVersion: RENDER_PIPELINE_VERSION,
     startTime: segment.startTime,
     endTime: segment.endTime,
     framing: normalizeFraming(segment.framing),
     captions: {
-      enabled: captionSettings.enabled,
-      style: captionSettings.style,
+      // As burned in: off when captions go out as files only; Shorts placement moves them
+      enabled: burned.enabled,
+      style: burned.style,
       activeLanguage: captionSettings.activeLanguage || "original",
-      ...(captionSettings.enabled && transcriptionVersion
+      ...(burned.enabled && transcriptionVersion
         ? { transcriptionVersion }
         : {}),
       // Word edits (text, deletions and timing) change the burn-in.
       // Sorted so key order never changes the hash.
-      ...(captionSettings.enabled
+      ...(burned.enabled
         ? { wordEdits: sortedWordEdits(captionSettings.wordEdits) }
         : {}),
     },

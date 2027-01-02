@@ -1,6 +1,7 @@
 import type { CaptionLine, CaptionSettings } from "./types";
 import { CaptionText } from "./CaptionText";
 import { activeCaptionAt } from "./captionTiming";
+import { effectiveCaptionStyle } from "./captionPlacement";
 
 interface CaptionDisplayProps {
   captions: CaptionLine[];
@@ -26,7 +27,8 @@ export function CaptionDisplay({
 }: CaptionDisplayProps) {
   if (!settings.enabled) return null;
 
-  const { style } = settings;
+  // Placed as it will be burned in (Studio's position, or clear of the YouTube Shorts player)
+  const style = effectiveCaptionStyle(settings.style, settings.placement);
   const activeCaption = activeCaptionAt(captions, currentTime, segmentStart);
   if (!activeCaption || !activeCaption.text) return null;
 

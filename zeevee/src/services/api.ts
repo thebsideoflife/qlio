@@ -1302,6 +1302,8 @@ export interface YouTubeProjectStatus {
   scenes: YouTubeSceneReadiness[];
   vertical: boolean;
   captionsBurnedIn: boolean;
+  /** Burned-in captions are placed clear of the Shorts buttons and title. */
+  captionsShortsSafe?: boolean;
   series: string;
   job: YouTubeJob | null;
 }

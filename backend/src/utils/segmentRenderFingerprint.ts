@@ -1,6 +1,7 @@
 /** Mirrors zeevee/src/lib/segmentRenderFingerprint.ts for render staleness checks. */
 
 import type { WordEdit } from "./caption-grouping";
+import { burnedCaptionSettings } from "./caption-placement";
 
 // Bump whenever the Remotion bundle changes rendered pixels without changing
 // project inputs. This invalidates MP4s made by an older renderer.
@@ -87,6 +88,8 @@ export function computeSegmentRenderFingerprint(
     style: unknown;
     activeLanguage?: string;
     wordEdits?: Record<string, WordEdit> | null;
+    delivery?: unknown;
+    placement?: unknown;
   },
   globalFraming: { aspectRatio: string; enabled?: boolean; squareTop?: boolean },
   transcriptionVersion?: string | null,
@@ -94,21 +97,23 @@ export function computeSegmentRenderFingerprint(
   /** The clip this part opens with; only present when there is one, so parts without it hash as before. */
   intro?: { key: string; durationSec: number } | null,
 ): string {
+  const burned = burnedCaptionSettings(captionSettings);
   const payload = {
     renderPipelineVersion,
     startTime: segment.startTime,
     endTime: segment.endTime,
     framing: normalizeFraming(segment.framing),
     captions: {
-      enabled: captionSettings.enabled,
-      style: captionSettings.style,
+      // As burned in: off when captions go out as files only; Shorts placement moves them
+      enabled: burned.enabled,
+      style: burned.style,
       activeLanguage: captionSettings.activeLanguage || "original",
-      ...(captionSettings.enabled && transcriptionVersion
+      ...(burned.enabled && transcriptionVersion
         ? { transcriptionVersion }
         : {}),
       // Word edits (text, deletions and timing) change the burn-in.
       // Sorted so key order never changes the hash.
-      ...(captionSettings.enabled
+      ...(burned.enabled
         ? { wordEdits: sortedWordEdits(captionSettings.wordEdits) }
         : {}),
     },
