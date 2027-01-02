@@ -1,9 +1,12 @@
 /**
  * The cut planner: the runbook's microseries cut, done in code.
  *
- *  1. Keep level: drop whole story units by what they contribute (plumbing,
- *     then connective, detours, supporting…), never one holding a story point,
- *     until the kept share reaches the level's aim.
+ *  1. Keep level: the range is a ceiling and a floor, not a number to reach.
+ *     What doesn't serve the story always goes (plumbing, detours, weak
+ *     filler); what earns its place stays. Over the ceiling, the weakest
+ *     moments go until it fits; under the floor, the best dropped story comes
+ *     back (never filler). Anywhere in between, the cut stays where the story
+ *     lands. Units holding a story point never go.
  *  2. Scene 1 opens on the earliest strong moment.
  *  3. Breaks: every pause between two sentences is a candidate, scored by the
  *     runbook (a break right before an answer is the hook). Dynamic
@@ -123,18 +126,18 @@ function lowerBound(arr: number[], x: number): number {
 }
 
 /**
- * Plan the cut. When trims after the keep stage leave it well under the aim
- * (openings skipped to the hook, dead air, breaks moved to pauses), plan again
- * aiming that much higher, so the cut lands in the upper part of its range.
+ * Plan the cut. When trims after the keep stage leave it under the level's
+ * floor (openings skipped to the hook, dead air, breaks moved to pauses), plan
+ * again with the floor raised by what was lost. A cut inside the range is
+ * left where the story put it.
  */
 export function planCut(input: PlanInput): CutPlan {
   let plan = planCutOnce(input);
   const lvl = input.settings.keepLevels.find((l) => l.level === input.level);
   if (!lvl || lvl.level <= 1) return plan;
-  const aim = lvl.min + (lvl.max - lvl.min) * 0.75;
   let boost = 0;
-  for (let k = 0; k < 2 && plan.retained < aim - 0.03; k++) {
-    boost += aim - plan.retained;
+  for (let k = 0; k < 2 && plan.retained < lvl.min - 0.005; k++) {
+    boost += lvl.min - plan.retained;
     const again = planCutOnce({ ...input, aimBoost: boost });
     if (again.retained <= plan.retained + 0.005 || again.retained > lvl.max + 0.01) break;
     plan = again;
@@ -150,9 +153,12 @@ function planCutOnce(input: PlanInput): CutPlan {
   const notes: string[] = [];
   const levels = settings.keepLevels;
   const lvl = levels.find((l) => l.level === input.level) ?? levels[Math.min(1, levels.length - 1)];
-  // Narrative over quantity: the range is room to tell the story, not a number to get under. Aim three
-  // quarters of the way up (65% of a 50–70% level), plus whatever a first pass lost to trims after it.
-  const aimShare = Math.min(lvl.max, lvl.min + (lvl.max - lvl.min) * 0.75 + Math.max(0, input.aimBoost ?? 0));
+  // Narrative over quantity: the range is a ceiling and a floor, never a target. Drops stop at the
+  // ceiling; refills stop at the floor (raised by whatever a first pass lost to trims after it).
+  const ceiling = lvl.max;
+  const floor = Math.min(lvl.max, lvl.min + Math.max(0, input.aimBoost ?? 0));
+  /** Material that doesn't serve the story goes at any share: plumbing, detours, weak filler. */
+  const servesStory = (u: StoryUnit, c: UnitContribution) => c === "core" || (c !== "plumbing" && c !== "detour" && u.strength >= 3);
 
   const sIndex = new Map(S.map((s) => [s.id, s.index]));
   const unitOf: number[] = new Array(S.length).fill(0);
@@ -256,17 +262,17 @@ function planCutOnce(input: PlanInput): CutPlan {
     return (left !== null && left < minLeft) || (right !== null && right < settings.scene.min);
   };
   for (const { u, i, c } of candidates) {
-    if (c !== "plumbing" && kept / duration <= aimShare) break;
+    if (servesStory(u, c) && kept / duration <= ceiling) continue;
     if (c !== "plumbing" && strands(i)) continue;
     // Level 5 keeps the main storyline only; below it, supporting material goes before core
     keep[i] = false;
     kept -= unitSec(u);
     dropped.push({ unit: u.id, title: u.title, seconds: Math.round(unitSec(u)), why: `${c}${u.endsWith ? `: ${u.endsWith}` : ""}` });
   }
-  if (lvl.level >= 5 && kept / duration > aimShare) {
+  if (lvl.level >= 5 && kept / duration > ceiling) {
     for (const [i, u] of map.units.entries()) {
       if (!keep[i] || unitHasStoryPoint[i] || mustKeep.has(i) || (u.storyline ?? "A") === "A") continue;
-      if (kept / duration <= aimShare) break;
+      if (kept / duration <= ceiling) break;
       keep[i] = false;
       kept -= unitSec(u);
       dropped.push({ unit: u.id, title: u.title, seconds: Math.round(unitSec(u)), why: `outside the main storyline` });
@@ -280,7 +286,7 @@ function planCutOnce(input: PlanInput): CutPlan {
       .filter((x) => keep[x.i] && !unitHasStoryPoint[x.i] && !mustKeep.has(x.i) && (x.c === "supporting" || (cliffUnit.has(x.i) && x.c !== "core")))
       .sort((a, b) => (cliffUnit.get(a.i) ?? 0) - (cliffUnit.get(b.i) ?? 0) || a.u.strength - b.u.strength);
     for (const { u, i, c } of extra) {
-      if (kept / duration <= aimShare) break;
+      if (kept / duration <= ceiling) break;
       if (strands(i)) continue;
       keep[i] = false;
       kept -= unitSec(u);
@@ -319,7 +325,7 @@ function planCutOnce(input: PlanInput): CutPlan {
       .sort((a, b) => a.u.strength - b.u.strength || (cliffUnit.get(a.i) ?? 0) - (cliffUnit.get(b.i) ?? 0) || a.u.standalone - b.u.standalone);
     let n = 0;
     for (const { u, i } of weakCore) {
-      if (kept / duration <= aimShare) break;
+      if (kept / duration <= ceiling) break;
       if (strands(i)) continue;
       keep[i] = false;
       kept -= unitSec(u);
@@ -332,14 +338,15 @@ function planCutOnce(input: PlanInput): CutPlan {
     notes.push(`Dropping everything the level allows still keeps ${Math.round((kept / duration) * 100)}%: the rest is core story. Reaching ${lvl.name} would mean cutting story points or core units.`);
   }
 
-  // ---- 1b. Refill: below the aim, the strongest dropped moments come back ----
-  // Best story first (core before supporting, then strength), preferring units that join kept story
-  // (no new islands). Parts the title runbook dropped come back only when the cut sits under the range.
-  if (kept / duration < aimShare - 0.01 && dropped.length) {
+  // ---- 1b. Refill: only under the floor, the best dropped story comes back ----
+  // Story that earns its place, best first (core before supporting, then strength), preferring units
+  // that join kept story (no new islands). Never filler: plumbing, detours and weak units stay out.
+  // Parts the title runbook dropped come back only when the cut sits under the range.
+  if (kept / duration < floor && dropped.length) {
     const byGuide = (why: string) => why.startsWith("dropped with");
     const back = dropped
       .map((d) => ({ d, i: unitIdx.get(d.unit)! }))
-      .filter((x) => x.i !== undefined && !keep[x.i] && contributionOf(map.units[x.i]) !== "plumbing")
+      .filter((x) => x.i !== undefined && !keep[x.i] && servesStory(map.units[x.i], contributionOf(map.units[x.i])))
       .sort((a, b) => {
         const ua = map.units[a.i];
         const ub = map.units[b.i];
@@ -353,7 +360,7 @@ function planCutOnce(input: PlanInput): CutPlan {
       });
     let restored = 0;
     for (const { d, i } of back) {
-      if (kept / duration >= aimShare - 0.01) break;
+      if (kept / duration >= floor) break;
       const sec = unitSec(map.units[i]);
       if ((kept + sec) / duration > lvl.max) continue;
       if (byGuide(d.why) && kept / duration >= lvl.min) continue;
@@ -362,7 +369,7 @@ function planCutOnce(input: PlanInput): CutPlan {
       restored++;
       dropped.splice(dropped.indexOf(d), 1);
     }
-    if (restored) notes.push(`Added back the ${restored} strongest dropped moment${restored === 1 ? "" : "s"}: the story had room up to ${Math.round(lvl.max * 100)}%.`);
+    if (restored) notes.push(`Added back the ${restored} strongest dropped story moment${restored === 1 ? "" : "s"} to reach the ${Math.round(lvl.min * 100)}% floor.`);
   }
 
   // ---- 2. Runs of kept sentences -----------------------------------------
