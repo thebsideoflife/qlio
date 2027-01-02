@@ -126,7 +126,9 @@ export const handler = async (event: WorkerEvent) => {
           options: detail.options,
           publishAt: scene.publishAt,
           isShort: scene.isShort,
+          language: detail.language,
         });
+        if (scene.video) video.snippet = { ...video.snippet, ...scene.video };
         let result: { videoId: string };
         try {
           result = await uploadFromS3({

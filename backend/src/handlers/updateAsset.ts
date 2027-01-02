@@ -20,6 +20,7 @@ import { fetchTranscriptFromS3 } from "../utils/transcript";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { loadStoryMap, saveStoryMap } from "../services/story-map/store";
 import { NAME_FIXES_VERSION } from "../services/cast/nameFixes";
+import { lookupTitleFacts, TITLE_FACTS_VERSION } from "../services/youtube/titleFacts";
 import { castFame } from "../services/cast/fame";
 import { applyStoryMapEdit, type StoryMapEdit } from "../services/story-map/edit";
 import { loadShots } from "../services/shots/store";
@@ -203,7 +204,7 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
       TableName: TABLE_NAME,
       Key: { assetId },
       // Names, in case any is a DynamoDB reserved word
-      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount, posterTmdbId, #title, originalName, #category, nameFixes, nameFixesVersion, nameFixesAt, parentTitleId",
+      ProjectionExpression: "assetId, storyMapStatus, storyMapError, storyMapUpdatedAt, transcriptionUrl, shotsStatus, shotCount, posterTmdbId, #title, originalName, #category, nameFixes, nameFixesVersion, nameFixesAt, parentTitleId, titleFacts",
       ExpressionAttributeNames: { "#title": "title", "#category": "category" },
     }),
   );
@@ -336,6 +337,26 @@ async function handleStoryMap(assetId: string, method: string, rawBody: string |
       );
     } catch {
       /* another request started it */
+    }
+  }
+  // Credits facts for YouTube descriptions (director, year, genres), once per TMDB match
+  const factsRef = (cast as { ref?: string | null } | null)?.ref ?? (typeof asset.posterTmdbId === "string" ? asset.posterTmdbId : null);
+  const storedFacts = asset.titleFacts as { ref?: string | null; version?: number } | undefined;
+  if (factsRef && (storedFacts?.ref !== factsRef || Number(storedFacts?.version ?? 0) < TITLE_FACTS_VERSION)) {
+    try {
+      const facts = await lookupTitleFacts(factsRef);
+      if (facts.name || facts.year) {
+        await docClient.send(
+          new UpdateCommand({
+            TableName: TABLE_NAME,
+            Key: { assetId },
+            UpdateExpression: "SET titleFacts = :f",
+            ExpressionAttributeValues: { ":f": facts },
+          }),
+        );
+      }
+    } catch {
+      /* next visit tries again */
     }
   }
   return reply(200, {

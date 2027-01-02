@@ -17,6 +17,8 @@ export type SceneStatus = "pending" | "uploading" | "uploaded" | "failed";
 export interface PublishScene {
   segmentId: string;
   part: number;
+  /** Title, description, tags and category by the series rules, fixed when the upload was set up. */
+  video?: { title: string; description: string; tags: string[]; categoryId: string };
   title: string;
   duration: number;
   isShort: boolean;
@@ -41,6 +43,8 @@ export interface PublishJobDetail {
   channelId: string;
   options: PublishOptions;
   series: string;
+  /** BCP-47 language of the titles, descriptions and audio ("en"). */
+  language?: string;
   playlistId?: string | null;
   scenes: PublishScene[];
 }

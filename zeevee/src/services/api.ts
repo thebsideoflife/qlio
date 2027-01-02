@@ -1261,6 +1261,8 @@ export interface YouTubeSceneReadiness {
   isShort: boolean;
   rendered: boolean;
   current: boolean;
+  /** The YouTube title by the series rules ("Ep 3: Hook | Title"). */
+  youtubeTitle?: string | null;
 }
 
 export interface YouTubeJobScene {

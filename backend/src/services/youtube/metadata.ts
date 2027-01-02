@@ -23,9 +23,10 @@ export interface PublishOptions {
   titleStyle: "scene" | "series" | "search";
 }
 
-/** "Just publish": every part goes up private, in series order, titled "Scene | Series, Part N"; the producer changes anything else in YouTube Studio. */
+/** "Just publish": every part goes up unlisted, in series order, titled "Scene | Series, Part N"; the producer changes anything else in YouTube Studio. */
 export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
-  privacy: "private",
+  // The rules: upload everything unlisted, check it, then switch the Shorts and the playlist to public
+  privacy: "unlisted",
   schedule: { mode: "now" },
   playlist: { mode: "none" },
   madeForKids: false,
@@ -83,7 +84,12 @@ export function videoDescription(meta: StoredSegmentMetadata | undefined, series
   const d = meta?.descriptions;
   // Keep paragraph breaks from the AEO package; only strip what YouTube rejects
   const body = (pkg?.description ?? "").replace(/[<>]/g, "").trim() || clean(d?.paragraph || d?.two_sentences || d?.short || "");
-  const hashtags = (pkg?.hashtags ?? []).map((h) => clean(h).replace(/^#?/, "#")).filter((h) => h.length > 1).slice(0, 5).join(" ");
+  const tags = (pkg?.hashtags ?? [])
+    .map((h) => clean(h).replace(/^#?/, "#").replace(/\s+/g, ""))
+    .filter((h) => h.length > 1)
+    // House rules: three hashtags (YouTube shows up to three beside the title)
+    .slice(0, 3);
+  const hashtags = tags.join(" ");
   const lines = [body, clean(series) ? `${clean(series)}, Part ${part} of ${total}.` : `Part ${part} of ${total}.`, hashtags].filter(Boolean);
   return cutBytes(lines.join("\n\n"), 5000);
 }
@@ -138,6 +144,8 @@ export function videoResource(opts: {
   publishAt: string | null;
   /** Vertical and 3 minutes or less: YouTube files it as a Short. */
   isShort: boolean;
+  /** BCP-47 language of the title, description and audio. */
+  language?: string;
 }): VideoResource {
   return {
     snippet: {
@@ -145,6 +153,7 @@ export function videoResource(opts: {
       description: videoDescription(opts.meta, opts.series, opts.part, opts.total, opts.isShort),
       tags: videoTags(opts.meta, opts.series, opts.isShort),
       categoryId: opts.options.categoryId,
+      ...(opts.language ? { defaultLanguage: opts.language, defaultAudioLanguage: opts.language } : {}),
     },
     status: {
       // A scheduled video must be uploaded private; YouTube flips it public at publishAt
@@ -152,6 +161,7 @@ export function videoResource(opts: {
       ...(opts.publishAt ? { publishAt: opts.publishAt } : {}),
       selfDeclaredMadeForKids: opts.options.madeForKids,
       embeddable: true,
+      containsSyntheticMedia: false,
     },
   };
 }
@@ -178,4 +188,27 @@ export function parseOptions(raw: unknown): { ok: true; value: PublishOptions } 
     p.mode === "create" && typeof p.title === "string" && p.title.trim() ? { mode: "create", title: clean(p.title).slice(0, 150) } : { mode: "none" };
   const titleStyle = r.titleStyle === "scene" || r.titleStyle === "search" ? r.titleStyle : "series";
   return { ok: true, value: { privacy, schedule, playlist, madeForKids: r.madeForKids, categoryId, titleStyle } };
+}
+
+/** A BCP-47 tag YouTube accepts for the cut's language: the caption language, else the source's, else English. */
+export function youtubeLanguage(activeLanguage: unknown, sourceLanguage: unknown): string {
+  const pick = (v: unknown) => (typeof v === "string" && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/i.test(v.trim()) ? v.trim() : null);
+  const active = typeof activeLanguage === "string" && activeLanguage !== "original" ? pick(activeLanguage) : null;
+  return active ?? pick(sourceLanguage) ?? "en";
+}
+
+/** Problems YouTube would refuse or quietly change, for the export's YouTube file. */
+export function videoChecks(video: VideoResource, durationSec: number, vertical: boolean): string[] {
+  const out: string[] = [];
+  const t = video.snippet.title;
+  if (!t) out.push("Title is empty");
+  if (t.length > 100) out.push("Title is over 100 characters");
+  if (/[<>]/.test(t + video.snippet.description)) out.push("Title or description has < or >");
+  if (Buffer.byteLength(video.snippet.description, "utf8") > 5000) out.push("Description is over 5,000 bytes");
+  const tagChars = video.snippet.tags.reduce((n, tag, i) => n + tag.length + (tag.includes(" ") ? 2 : 0) + (i ? 1 : 0), 0);
+  if (tagChars > 500) out.push("Tags are over 500 characters");
+  const hashtags = (video.snippet.title + " " + video.snippet.description).match(/#[\p{L}\p{N}_]+/gu) ?? [];
+  if (hashtags.length > 60) out.push("Over 60 hashtags: YouTube ignores them all");
+  if (vertical && durationSec > SHORTS_MAX_SECONDS) out.push(`Runs ${Math.floor(durationSec / 60)}:${String(Math.round(durationSec % 60)).padStart(2, "0")}, past the 3:00 Shorts limit`);
+  return out;
 }

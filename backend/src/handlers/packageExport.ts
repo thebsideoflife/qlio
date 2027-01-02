@@ -55,6 +55,18 @@ import {
 } from "../utils/thumbnail-export-files";
 import { namedTranscriptFor } from "../utils/transcript-source";
 import { firstSegmentIdOf, introForSegment, parseIntroClip } from "../utils/introClip";
+import { loadStoryMap } from "../services/story-map/store";
+import { readSegmentMetadata } from "../services/segmentMetadataStore";
+import { seriesMetadataForCut } from "../services/youtube/forProject";
+import {
+  DEFAULT_PUBLISH_OPTIONS,
+  SHORTS_MAX_SECONDS,
+  YOUTUBE_CATEGORIES,
+  videoChecks,
+  videoResource,
+  youtubeLanguage,
+} from "../services/youtube/metadata";
+import { storyMapSvg } from "../services/story-map/image";
 import { showSlug } from "../services/thumbnails/frameMath";
 import type { StoredThumbnailSet } from "../services/thumbnails/setPass";
 import { hydrateSegmentMetadata } from "../services/segmentMetadataStore";
@@ -832,6 +844,124 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
       });
     }
 
+    // YouTube-ready metadata for each part (the same fields "Publish to YouTube" sends), checked against YouTube's rules
+    if (body.metadataDocument) {
+      try {
+        const stored = await readSegmentMetadata(project);
+        const gf = (project.globalFraming ?? {}) as { enabled?: boolean; aspectRatio?: string; squareTop?: boolean };
+        const vertical = gf.enabled !== false && (gf.aspectRatio === "9:16" || gf.aspectRatio === "1:1" || Boolean(gf.squareTop));
+        const language = youtubeLanguage((project.captionSettings as { activeLanguage?: unknown } | undefined)?.activeLanguage, null);
+        const introOffsetYt = introOffsetFor(project);
+        const ordered = [...selected].sort((a, b) => a.startTime - b.startTime);
+        const built = await seriesMetadataForCut({
+          bucket: MEDIA_BUCKET,
+          asset: { ...(await readAsset(project.assetId)), assetId: project.assetId },
+          titleName: showName,
+          vertical,
+          parts: ordered.map((seg, i) => ({
+            segmentId: seg.id,
+            part: i + 1,
+            title: seg.title || `Part ${i + 1}`,
+            startTime: seg.startTime,
+            endTime: seg.endTime,
+            durationSec: Math.max(0, seg.endTime - seg.startTime) + introOffsetYt(seg.id),
+          })),
+          metadata: stored,
+        });
+        const rows = ordered.map((seg, i) => {
+          const duration = Math.max(0, seg.endTime - seg.startTime) + introOffsetYt(seg.id);
+          const isShort = vertical && duration <= SHORTS_MAX_SECONDS;
+          const b = built.parts[i];
+          const video = videoResource({
+            sceneTitle: seg.title || `Part ${i + 1}`,
+            series: showName,
+            part: i + 1,
+            total: ordered.length,
+            meta: stored.find((m) => m.segmentId === seg.id),
+            options: { ...DEFAULT_PUBLISH_OPTIONS, categoryId: built.categoryId },
+            publishAt: null,
+            isShort,
+            language,
+          });
+          video.snippet = { ...video.snippet, title: b.title, description: b.description, tags: b.tags, categoryId: b.categoryId };
+          const scene = layout.scenes.find((x) => x.segmentId === seg.id);
+          return {
+            episode: i + 1,
+            file: scene ? scene.videoPath.replace(`${layout.rootFolder}/`, "") : null,
+            duration_seconds: Math.round(duration * 10) / 10,
+            format: isShort ? "YouTube Short" : "Regular video",
+            title: video.snippet.title,
+            description: video.snippet.description,
+            tags: video.snippet.tags,
+            category_id: video.snippet.categoryId,
+            category: YOUTUBE_CATEGORIES[video.snippet.categoryId] ?? null,
+            video_language: video.snippet.defaultLanguage ?? null,
+            made_for_kids: video.status.selfDeclaredMadeForKids,
+            ai_use: "No altered or synthetic content: edited from the original footage. Confirm before publishing.",
+            paid_promotion: "Answer for this title",
+            playlist: built.playlistTitle,
+            related_video: i + 1 < ordered.length ? `Ep ${i + 2}` : "Ep 1",
+            upload_as: video.status.privacyStatus,
+            checks: [...videoChecks(video, duration, vertical), ...b.checks.filter((c) => !/3:00/.test(c))],
+          };
+        });
+        const ytFolder = `${layout.rootFolder}/${layout.rootFolder} YouTube`;
+        archive.append(
+          JSON.stringify(
+            {
+              _about:
+                "YouTube metadata by the Qlio Shorts rules: 'Ep N: Hook | Title' titles, a description per episode, the series' three hashtags, one tag set for the series. Upload unlisted, set each related video to the next episode in YouTube Studio (the API can't), then switch the Shorts and the playlist to public. 'checks' lists what to fix first.",
+              series: showName,
+              hashtags: built.hashtags,
+              tags: built.tags,
+              playlist: built.playlistTitle,
+              episodes: rows,
+            },
+            null,
+            2,
+          ),
+          { name: `${ytFolder}/youtube-metadata.json` },
+        );
+        const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const header = ["episode", "file", "format", "duration_seconds", "title", "description", "tags", "category", "video_language", "made_for_kids", "upload_as", "playlist", "related_video", "checks"];
+        const csv = [
+          header.join(","),
+          ...rows.map((r) =>
+            [r.episode, r.file, r.format, r.duration_seconds, r.title, r.description, r.tags.join(", "), r.category, r.video_language, r.made_for_kids, r.upload_as, r.playlist, r.related_video, r.checks.join("; ")]
+              .map(csvCell)
+              .join(","),
+          ),
+        ].join("\r\n");
+        archive.append("\uFEFF" + csv, { name: `${ytFolder}/youtube-metadata.csv` });
+        const over = rows.filter((r) => r.duration_seconds > SHORTS_MAX_SECONDS && vertical);
+        if (over.length) warnings.push(`${over.map((r) => `Ep ${r.episode}`).join(", ")} ${over.length === 1 ? "runs" : "run"} past 3:00, too long for a YouTube Short.`);
+      } catch (err) {
+        console.warn("[PackageExport] YouTube metadata skipped:", err instanceof Error ? err.message : err);
+      }
+    }
+
+    // The Narrative IQ story map as a picture, beside the metadata
+    let storyImagePath: string | null = null;
+    if (body.metadataDocument && project.assetId) {
+      try {
+        const map = await loadStoryMap(MEDIA_BUCKET, String(project.assetId));
+        if (map?.units?.length) {
+          const ordered = [...selected].sort((a, b) => a.startTime - b.startTime);
+          const svg = storyMapSvg({
+            map,
+            title: projectTitle,
+            parts: ordered.map((s, i) => ({ n: i + 1, start: s.startTime, end: s.endTime, title: s.title || "" })),
+          });
+          const { svgToPng } = await import("../services/story-map/png");
+          storyImagePath = `${layout.posterFolder}/${layout.baseName} narrative-iq.png`;
+          archive.append(await svgToPng(svg), { name: `${layout.rootFolder}/${storyImagePath}` });
+        }
+      } catch (err) {
+        console.warn("[PackageExport] story map image skipped:", err instanceof Error ? err.message : err);
+        warnings.push("Skipped the Narrative IQ image: it couldn't be drawn.");
+      }
+    }
+
     if (body.metadataDocument) {
       const localized = localizeExportMetadataDocument(
         body.metadataDocument,
@@ -846,6 +976,7 @@ async function runWorker(event: AsyncJobPayload): Promise<void> {
       const byId = new Map(layout.scenes.map((s) => [s.segmentId, s]));
       const withFields = {
         ...localized,
+        ...(storyImagePath ? { story_map_image: storyImagePath } : {}),
         scenes: localized.scenes.map((scene) => {
           const entry = byId.get(scene.segmentId);
           return entry ? { ...scene, compact_thumbnail: compactThumbnail(entry.thumbnailFilename) } : scene;
