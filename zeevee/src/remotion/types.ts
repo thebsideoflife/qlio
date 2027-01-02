@@ -37,6 +37,10 @@ export interface CaptionSettings {
   wordEdits?: Record<string, WordEdit>;
   /** ISO-639-1 of the captions currently shown / exported. Defaults to original. */
   activeLanguage?: string;
+  /** Export: burned into the video (default), as .srt/.vtt files only, or both. */
+  delivery?: import("./captionPlacement").CaptionDelivery;
+  /** Where burned-in captions sit: Studio's position (default) or clear of the YouTube Shorts player. */
+  placement?: import("./captionPlacement").CaptionPlacement;
 }
 
 // Aspect ratio options for autoframing

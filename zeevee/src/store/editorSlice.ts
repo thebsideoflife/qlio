@@ -882,6 +882,15 @@ export const editorSlice = createSlice({
       regroupOriginalCaptions(state);
       markEdited(state);
     },
+    /** Export choices saved with the cut: how captions go out, and where they sit for Shorts. */
+    setCaptionExportChoice: (
+      state,
+      action: PayloadAction<{ delivery?: CaptionSettings["delivery"]; placement?: CaptionSettings["placement"] }>,
+    ) => {
+      if (action.payload.delivery !== undefined) state.captionSettings.delivery = action.payload.delivery;
+      if (action.payload.placement !== undefined) state.captionSettings.placement = action.payload.placement;
+      markEdited(state);
+    },
     setCaptionsEnabled: (state, action: PayloadAction<boolean>) => {
       state.captionSettings.enabled = action.payload;
       markEdited(state);
@@ -1437,6 +1446,7 @@ export const {
   restoreActiveCaptionLanguage,
   setCaptionSettings,
   updateCaptionStyle,
+  setCaptionExportChoice,
   setCaptionsEnabled,
   updateCaptionPosition,
   updateCaptionWord,

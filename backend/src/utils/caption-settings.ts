@@ -29,6 +29,10 @@ export interface CaptionSettings {
   style: CaptionStyle;
   wordEdits?: Record<string, WordEdit>;
   activeLanguage?: string;
+  /** Export: burned into the video (default), as .srt/.vtt files only, or both. */
+  delivery?: import("./caption-placement").CaptionDelivery;
+  /** Where burned-in captions sit: Studio's position (default) or clear of the YouTube Shorts player. */
+  placement?: import("./caption-placement").CaptionPlacement;
 }
 
 /** A partial override: every field optional, including inside `style`. */

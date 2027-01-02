@@ -220,7 +220,8 @@ export function CaptionOverlay({
 
       <CaptionDisplay
         captions={captions}
-        settings={captionSettings}
+        // Studio shows the Export page's placement; YouTube Shorts places its own copy
+        settings={{ ...captionSettings, placement: "studio" }}
         currentTime={currentTime}
         containerHeight={frame.height}
         segmentStart={segmentStart}

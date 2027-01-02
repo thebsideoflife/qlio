@@ -1,4 +1,6 @@
 import type { APIGatewayProxyHandler } from "aws-lambda";
+import { burnedCaptionSettings, captionSettingsForTarget, type RenderTarget } from "../utils/caption-placement";
+import { rendersField } from "../utils/renderTarget";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
   DynamoDBDocumentClient,
@@ -167,6 +169,8 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     globalFraming?: GlobalFramingSettings;
     /** Render even when a matching render is already stored. */
     force?: boolean;
+    /** Which export: the Export page's ("standard") or YouTube Shorts' own, stored apart. */
+    target?: RenderTarget;
   };
   try {
     body = JSON.parse(event.body || "{}");
@@ -233,9 +237,11 @@ export const handler: APIGatewayProxyHandler = async (event) => {
   let segments: Segment[] = Array.isArray(body.segments)
     ? body.segments
     : project.segments || [];
-  const captionSettings: CaptionSettings = mergeCaptionSettings(
-    mergeCaptionSettings(DEFAULT_CAPTION_SETTINGS, project.captionSettings),
-    body.captionSettings,
+  const target: RenderTarget = body.target === "youtube_shorts" ? "youtube_shorts" : "standard";
+  // Each export applies its own caption rules (YouTube Shorts: burned in, clear of the player)
+  const captionSettings: CaptionSettings = captionSettingsForTarget(
+    mergeCaptionSettings(mergeCaptionSettings(DEFAULT_CAPTION_SETTINGS, project.captionSettings), body.captionSettings),
+    target,
   );
   const globalFraming: GlobalFramingSettings =
     body.globalFraming || project.globalFraming || DEFAULT_GLOBAL_FRAMING;
@@ -279,7 +285,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     ? { reuse: [], render: segments }
     : planSegmentReuse(
         segments,
-        project.segmentRenders as StoredRender[] | undefined,
+        project[rendersField(target)] as StoredRender[] | undefined,
         (segment) =>
           computeSegmentRenderFingerprint(
             segment,
@@ -394,6 +400,7 @@ export const handler: APIGatewayProxyHandler = async (event) => {
   const now = new Date().toISOString();
   const renderJob = {
     jobId,
+    target,
     renderPipelineVersion: RENDER_PIPELINE_VERSION,
     projectId,
     status: "rendering" as "rendering" | "completed",
@@ -409,7 +416,8 @@ export const handler: APIGatewayProxyHandler = async (event) => {
     transcriptionCandidates,
     transcriptionVersion,
     segments,
-    captionSettings,
+    // As burned in: none when captions go out as files only; placed for Shorts when asked
+    captionSettings: burnedCaptionSettings(captionSettings),
     globalFraming,
     introClip,
     introFirstSegmentId,

@@ -21,7 +21,9 @@ import {
   setProjectThumbnailUrl,
   markSynced,
   updateSegmentTitle,
+  setCaptionExportChoice,
 } from "@/store/editorSlice";
+import { captionFilesWanted, captionSettingsForTarget, type CaptionDelivery } from "@/remotion/captionPlacement";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -125,7 +127,6 @@ interface AeoFlags {
   contentRating: boolean;
 }
 
-type CaptionDelivery = "burned" | "files" | "both";
 
 const DEFAULT_AEO_FLAGS: AeoFlags = {
   seriesEpisode: true,
@@ -212,35 +213,15 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
   const studioCaptionSettings = useSelector(
     (state: RootState) => state.editor.captionSettings,
   );
-  // How captions are delivered: burned into the video, as caption files beside
-  // it, or both. Remembered per cut in this browser.
-  const deliveryKey = `qlio.captionDelivery.${projectId}`;
-  const [captionDelivery, setCaptionDeliveryState] = useState<CaptionDelivery>(() => {
-    try {
-      const v = localStorage.getItem(deliveryKey);
-      if (v === "burned" || v === "files" || v === "both") return v;
-    } catch {
-      /* default below */
-    }
-    return "burned";
-  });
+  // How captions go out (burned in, as files, or both) and where they sit are saved with the
+  // cut's caption settings, so Studio, the export and "Publish to YouTube" all agree
+  const captionSettings = useMemo(() => captionSettingsForTarget(studioCaptionSettings, "standard"), [studioCaptionSettings]);
+  const captionDelivery: CaptionDelivery = studioCaptionSettings.delivery ?? "burned";
   const setCaptionDelivery = useCallback(
-    (v: CaptionDelivery) => {
-      setCaptionDeliveryState(v);
-      try {
-        localStorage.setItem(deliveryKey, v);
-      } catch {
-        /* per-browser convenience only */
-      }
-    },
-    [deliveryKey],
+    (v: CaptionDelivery) => dispatch(setCaptionExportChoice({ delivery: v })),
+    [dispatch],
   );
-  // Renders follow the choice: no burned-in captions when they go out as files
-  const captionSettings = useMemo(
-    () => ({ ...studioCaptionSettings, enabled: captionDelivery !== "files" }),
-    [studioCaptionSettings, captionDelivery],
-  );
-  const captionFiles = captionDelivery !== "burned";
+  const captionFiles = captionFilesWanted(studioCaptionSettings);
   const globalFraming = useSelector(
     (state: RootState) => state.editor.globalFraming,
   );
@@ -2205,6 +2186,9 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
                     ]}
                     disabled={isProcessing}
                   />
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Captions sit where Studio puts them. Publish to YouTube Shorts is a separate export with its own rules and files.
+                  </p>
                 </ConfigSection>
 
                 <Separator />
@@ -2336,11 +2320,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
                     : "Prepare folder"}
                 </Button>
               )}
-            {allSelectedRenderedAndFresh && !isProcessing && (
+            {!isProcessing && (
               <YouTubePublishButton
                 projectId={projectId}
                 segmentIds={[...selectedSegmentIds]}
                 disabled={agentRunning}
+                beforeRender={flushProjectForExport}
               />
             )}
             {!isProcessing && (

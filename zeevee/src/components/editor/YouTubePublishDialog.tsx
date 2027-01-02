@@ -16,7 +16,9 @@ import { SHORTS_MAX_SEC, shortsTrimEnd } from "@/lib/shortsTrim";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   cancelYouTubePublish,
+  getRenderStatus,
   getYouTubeStatus,
+  startRender,
   resumeYouTubePublish,
   startYouTubePublish,
   youtubeError,
@@ -32,6 +34,8 @@ interface Props {
   /** The parts picked on the Export page; empty means all. */
   segmentIds: string[];
   disabled?: boolean;
+  /** Save the cut before making files (the Export page's flush). */
+  beforeRender?: () => Promise<void>;
 }
 
 /** The page address without the sign-in result, to come back to. */
@@ -42,7 +46,7 @@ function returnAddress(): string {
   return u.toString();
 }
 
-export function YouTubePublishButton({ projectId, segmentIds, disabled }: Props) {
+export function YouTubePublishButton({ projectId, segmentIds, disabled, beforeRender }: Props) {
   // Back from Google: open with the result
   const [returned, setReturned] = useState<{ result: string; error: string | null } | null>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -66,6 +70,7 @@ export function YouTubePublishButton({ projectId, segmentIds, disabled }: Props)
         <YouTubePublishDialog
           projectId={projectId}
           segmentIds={segmentIds}
+          beforeRender={beforeRender}
           returned={returned}
           onClose={() => {
             setOpen(false);
@@ -80,11 +85,13 @@ export function YouTubePublishButton({ projectId, segmentIds, disabled }: Props)
 function YouTubePublishDialog({
   projectId,
   segmentIds,
+  beforeRender,
   returned,
   onClose,
 }: {
   projectId: string;
   segmentIds: string[];
+  beforeRender?: () => Promise<void>;
   returned: { result: string; error: string | null } | null;
   onClose: () => void;
 }) {
@@ -143,6 +150,53 @@ function YouTubePublishDialog({
     [tooLong, editorSegments, words],
   );
   const [trimmed, setTrimmed] = useState<string[]>([]);
+  // YouTube Shorts makes its own files (its own caption rules), apart from the Export page's
+  const captionSettings = useSelector((st: RootState) => st.editor.captionSettings);
+  const globalFraming = useSelector((st: RootState) => st.editor.globalFraming);
+  const [shortsJob, setShortsJob] = useState<{ jobId: string; progress: number } | null>(null);
+  const makeShorts = async () => {
+    setBusy("shorts");
+    setActionError(null);
+    try {
+      await beforeRender?.();
+      const ids = needsRender.map((s) => s.segmentId);
+      const r = await startRender(projectId, {
+        outputFormat: "mp4",
+        quality: "standard",
+        segmentIds: ids,
+        captionSettings,
+        segments: editorSegments.filter((e) => ids.includes(e.id)),
+        globalFraming,
+        target: "youtube_shorts",
+      });
+      setShortsJob({ jobId: r.jobId, progress: 0 });
+    } catch (err) {
+      const e = err as { response?: { status?: number; data?: { error?: string } } };
+      setActionError(
+        e.response?.status === 409
+          ? "An export is running for this cut. When it finishes, make the Shorts versions."
+          : e.response?.data?.error ?? "Couldn't start the Shorts versions. Try again.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+  useEffect(() => {
+    if (!shortsJob) return;
+    const t = window.setInterval(async () => {
+      try {
+        const r = await getRenderStatus(shortsJob.jobId);
+        if (r.status === "completed" || r.status === "failed") {
+          setShortsJob(null);
+          if (r.status === "failed") setActionError(r.error ?? "Some Shorts versions didn't render. Try again.");
+          await refresh();
+        } else setShortsJob((j) => (j ? { ...j, progress: Math.round(Number(r.progress ?? 0)) } : j));
+      } catch {
+        /* keep polling */
+      }
+    }, 5000);
+    return () => window.clearInterval(t);
+  }, [shortsJob, refresh]);
   const trim = (segmentId: string) => {
     const seg = editorSegments.find((e) => e.id === segmentId);
     const end = trims.get(segmentId);
@@ -187,12 +241,20 @@ function YouTubePublishDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Publish to YouTube</DialogTitle>
+          <DialogTitle>Publish to YouTube Shorts</DialogTitle>
           <DialogDescription>
-            Sign in with the Google account of the channel to publish to. The episodes upload unlisted, in order, into one playlist for the title. In YouTube
-            Studio, set each related video to the next episode, then switch the Shorts and the playlist to public.
+            A separate export from the Export page, with its own files and YouTube's own rules. Your Export page files stay exactly as they are.
           </DialogDescription>
         </DialogHeader>
+        <section className="rounded-md border border-border bg-muted/40 p-3 text-xs">
+          <p className="font-medium text-foreground">YouTube Shorts rules</p>
+          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-muted-foreground">
+            <li>Vertical, up to 3:00 per part (intro included). Longer parts are held back until trimmed.</li>
+            <li>Captions burned in and placed higher and to the left, clear of YouTube's side buttons and the title. No caption tracks are uploaded.</li>
+            <li>Titles "Ep N: Hook | Title", a description per episode, the series' three hashtags and one tag set.</li>
+            <li>Uploaded unlisted, in order, into one playlist. In YouTube Studio, set each related video to the next episode, then make the Shorts and the playlist public.</li>
+          </ul>
+        </section>
 
         {!status && !loadError && (
           <div className="flex items-center gap-2 py-8 justify-center text-sm text-muted-foreground">
@@ -220,7 +282,7 @@ function YouTubePublishDialog({
                   <Notice tone="warn">
                     <p>
                       YouTube Shorts can be up to 3:00, so {tooLong.length === 1 ? "this part is" : "these parts are"} held back. Trim{" "}
-                      {tooLong.length === 1 ? "it" : "them"} to fit, then export again.
+                      {tooLong.length === 1 ? "it" : "them"} to fit, and the Shorts version is made here.
                     </p>
                     <ul className="mt-2 space-y-1.5">
                       {tooLong.map((s) => {
@@ -233,7 +295,7 @@ function YouTubePublishDialog({
                               Part {s.part}: {fmtDuration(s.duration)}
                             </span>
                             {trimmed.includes(s.segmentId) ? (
-                              <span className="text-xs">Trimmed. Export again to publish it.</span>
+                              <span className="text-xs">Trimmed.</span>
                             ) : end != null && fitted != null ? (
                               <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => trim(s.segmentId)}>
                                 Trim to {fmtDuration(fitted)}
@@ -249,7 +311,18 @@ function YouTubePublishDialog({
                 )}
                 {needsRender.length > 0 && (
                   <Notice tone="warn">
-                    {needsRender.length} part{needsRender.length === 1 ? " has" : "s have"} changed since the last export. Export again, then publish.
+                    <p>
+                      {needsRender.length} part{needsRender.length === 1 ? " needs its" : "s need their"} Shorts version (new, or changed since it was made).
+                    </p>
+                    {shortsJob ? (
+                      <p className="mt-1.5 flex items-center gap-1.5 text-xs">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Making Shorts versions… {shortsJob.progress}%
+                      </p>
+                    ) : (
+                      <Button size="sm" variant="outline" className="mt-2 h-7 text-xs" disabled={busy !== null} onClick={() => void makeShorts()}>
+                        {busy === "shorts" ? "Starting…" : `Make ${needsRender.length === 1 ? "the Shorts version" : `${needsRender.length} Shorts versions`}`}
+                      </Button>
+                    )}
                   </Notice>
                 )}
                 {regular.length > 0 && regular.length < chosen.length && (

@@ -12,6 +12,7 @@
  * tracks), private, titled "Scene | Series, Part N". Everything else is changed
  * in YouTube Studio.
  */
+import { burnedCaptionSettings, captionSettingsForTarget } from "../utils/caption-placement";
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
@@ -90,6 +91,8 @@ interface ProjectRow {
   title?: string;
   segments?: Array<{ id: string; startTime: number; endTime: number; title?: string; framing?: never }>;
   segmentRenders?: Array<{ segmentId: string; bucket: string; key: string; contentHash?: string }>;
+  /** YouTube Shorts' own renders, apart from the Export page's. */
+  shortsRenders?: Array<{ segmentId: string; bucket: string; key: string; contentHash?: string }>;
   captionSettings?: Record<string, unknown>;
   globalFraming?: { aspectRatio: string; enabled?: boolean; squareTop?: boolean };
   introClip?: unknown;
@@ -105,11 +108,12 @@ async function loadProject(projectId: string): Promise<ProjectRow | null> {
 /** Each part in story order with whether its exported file is current (same fingerprint as the Export page). */
 async function readiness(project: ProjectRow) {
   const asset = (await doc.send(new GetCommand({ TableName: ASSETS_TABLE, Key: { assetId: project.assetId }, ProjectionExpression: "assetId, transcriptionVersion, title, showInfo, originalName, titleFacts, nameFixes, #category", ExpressionAttributeNames: { "#category": "category" } }))).Item ?? {};
-  const captionSettings = mergeCaptionSettings(DEFAULT_CAPTION_SETTINGS, project.captionSettings as never);
+  // YouTube Shorts is its own export: its own files, its own caption rules
+  const captionSettings = captionSettingsForTarget(mergeCaptionSettings(DEFAULT_CAPTION_SETTINGS, project.captionSettings as never), "youtube_shorts");
   const globalFraming = project.globalFraming ?? { aspectRatio: "9:16", enabled: true };
   const vertical = globalFraming.enabled !== false && (globalFraming.aspectRatio === "9:16" || globalFraming.aspectRatio === "1:1" || Boolean(globalFraming.squareTop));
   const metadata = await readSegmentMetadata(project);
-  const renders = new Map((project.segmentRenders ?? []).map((r) => [r.segmentId, r]));
+  const renders = new Map((project.shortsRenders ?? []).map((r) => [r.segmentId, r]));
   const segments = [...(project.segments ?? [])].sort((a, b) => a.startTime - b.startTime);
   const intro = parseIntroClip(project.introClip, project.projectId);
   const firstId = firstSegmentIdOf(segments);
@@ -142,7 +146,18 @@ async function readiness(project: ProjectRow) {
   const showInfo = (asset.showInfo ?? {}) as { series?: string };
   const series = (typeof showInfo.series === "string" && showInfo.series.trim()) || (typeof asset.title === "string" ? asset.title : "") || project.title || "";
   const language = youtubeLanguage((captionSettings as { activeLanguage?: unknown }).activeLanguage, null);
-  return { scenes, vertical, captionsBurnedIn: captionSettings.enabled === true, series, language, asset, metadata };
+  const burned = burnedCaptionSettings(captionSettings);
+  return {
+    scenes,
+    vertical,
+    captionsBurnedIn: burned.enabled === true,
+    // Burned-in captions placed clear of the Shorts buttons and title
+    captionsShortsSafe: burned.enabled === true && (captionSettings as { placement?: unknown }).placement === "shorts",
+    series,
+    language,
+    asset,
+    metadata,
+  };
 }
 
 const ACTIVE = new Set(["queued", "uploading"]);
@@ -176,6 +191,7 @@ async function projectStatus(projectId: string) {
     scenes: ready.scenes.map(({ render: _r, thumbnailKey: _t, ...s }) => ({ ...s, youtubeTitle: preview.get(s.segmentId) ?? null })),
     vertical: ready.vertical,
     captionsBurnedIn: ready.captionsBurnedIn,
+    captionsShortsSafe: ready.captionsShortsSafe,
     series: ready.series,
     job: summary
       ? {

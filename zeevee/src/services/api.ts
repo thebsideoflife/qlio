@@ -662,6 +662,8 @@ export interface RenderRequest {
   globalFraming?: GlobalFramingSettings;
   /** Render even if a matching render is already stored. */
   force?: boolean;
+  /** Which export: the Export page's (default) or YouTube Shorts' own, kept apart. */
+  target?: import("@/remotion/captionPlacement").RenderTarget;
 }
 
 export interface SegmentDownload {
@@ -1302,6 +1304,8 @@ export interface YouTubeProjectStatus {
   scenes: YouTubeSceneReadiness[];
   vertical: boolean;
   captionsBurnedIn: boolean;
+  /** Burned-in captions are placed clear of the Shorts buttons and title. */
+  captionsShortsSafe?: boolean;
   series: string;
   job: YouTubeJob | null;
 }

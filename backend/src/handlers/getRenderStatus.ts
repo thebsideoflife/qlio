@@ -1,4 +1,6 @@
 import { introForSegment } from "../utils/introClip";
+import type { RenderTarget } from "../utils/caption-placement";
+import { rendersField } from "../utils/renderTarget";
 import type { APIGatewayProxyHandler } from "aws-lambda";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
@@ -99,6 +101,7 @@ async function resolveDownloadLocation(
   seg: SegmentRender,
   existing: StoredSegmentRender | undefined,
   contentHash: string | undefined,
+  target?: RenderTarget,
 ): Promise<RenderLocation> {
   const source: RenderLocation = {
     bucket: seg.bucketName,
@@ -118,7 +121,8 @@ async function resolveDownloadLocation(
       sourceBucket: seg.bucketName,
       sourceKey: seg.outputKey,
       destBucket: RENDERS_BUCKET,
-      destKey: corsRenderObjectKey(projectId, seg.segmentId),
+      // YouTube Shorts files live beside the Export page's, never over them
+      destKey: target === "youtube_shorts" ? corsRenderObjectKey(projectId, `${seg.segmentId}.shorts`) : corsRenderObjectKey(projectId, seg.segmentId),
     });
   } catch (error) {
     console.error(
@@ -154,8 +158,11 @@ async function persistRendersToProject(
     introClip?: import("../utils/introClip").IntroClip | null;
     introFirstSegmentId?: string | null;
     createdAt?: string;
+    target?: RenderTarget;
   },
 ): Promise<Map<string, RenderLocation>> {
+  // Each export keeps its own files (YouTube Shorts apart from the Export page's)
+  const field = rendersField(job.target);
   const locations = new Map<string, RenderLocation>();
   try {
     // Get existing renders from project
@@ -163,13 +170,14 @@ async function persistRendersToProject(
       new GetCommand({
         TableName: PROJECTS_TABLE,
         Key: { projectId },
-        ProjectionExpression: "segmentRenders",
+        ProjectionExpression: "#field",
+        ExpressionAttributeNames: { "#field": field },
       }),
     );
 
     // Merge: existing renders + new completed renders (new wins)
     const renderMap = new Map<string, StoredSegmentRender>();
-    for (const r of (projectResult.Item?.segmentRenders ||
+    for (const r of (projectResult.Item?.[field] ||
       []) as StoredSegmentRender[]) {
       renderMap.set(r.segmentId, r);
     }
@@ -213,6 +221,7 @@ async function persistRendersToProject(
           seg,
           existing,
           contentHash,
+          job.target,
         );
         return { seg, location, contentHash, existing, sameArtifact, source };
       }),
@@ -247,8 +256,8 @@ async function persistRendersToProject(
       new UpdateCommand({
         TableName: PROJECTS_TABLE,
         Key: { projectId },
-        UpdateExpression:
-          "SET segmentRenders = :renders, updatedAt = :updatedAt",
+        UpdateExpression: "SET #field = :renders, updatedAt = :updatedAt",
+        ExpressionAttributeNames: { "#field": field },
         ExpressionAttributeValues: {
           ":renders": Array.from(renderMap.values()),
           ":updatedAt": now,
