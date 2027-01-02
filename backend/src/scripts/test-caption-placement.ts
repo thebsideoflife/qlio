@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { burnedCaptionSettings, captionFilesWanted, effectiveCaptionStyle } from "../utils/caption-placement";
+import { burnedCaptionSettings, captionFilesWanted, captionSettingsForTarget, effectiveCaptionStyle } from "../utils/caption-placement";
+import { rendersField } from "../utils/renderTarget";
 import { computeSegmentRenderFingerprint } from "../utils/segmentRenderFingerprint";
 
 const style = { fontSize: 3, position: { x: 50, y: 85 }, maxWidth: 95 };
@@ -18,4 +19,11 @@ assert.ok(captionFilesWanted({ delivery: "both" }) && !captionFilesWanted({}));
 assert.equal(fp(base), fp({ ...base, delivery: "burned", placement: "studio" }), "defaults hash as before: no re-render storm");
 assert.notEqual(fp(base), fp({ ...base, placement: "shorts" }), "Shorts placement re-renders");
 assert.equal(fp({ ...base, delivery: "files" }), fp({ ...base, enabled: false }), "files only hashes as captions off");
-console.log("caption-placement: 10 checks passed");
+const shorts = captionSettingsForTarget({ ...base, delivery: "files" }, "youtube_shorts");
+assert.equal(burnedCaptionSettings(shorts).enabled, true, "Shorts always burn captions in (YouTube gets no tracks)");
+assert.deepEqual((burnedCaptionSettings(shorts).style as typeof style).position, { x: 43.3, y: 56 }, "Shorts place them clear of the player");
+assert.equal(fp(captionSettingsForTarget({ ...base, placement: "shorts" }, "standard")), fp(base), "the Export page ignores Shorts placement");
+assert.notEqual(fp(captionSettingsForTarget(base, "youtube_shorts")), fp(captionSettingsForTarget(base, "standard")), "two exports, two files");
+assert.equal(rendersField("youtube_shorts"), "shortsRenders");
+assert.equal(rendersField(undefined), "segmentRenders");
+console.log("caption-placement: 16 checks passed");

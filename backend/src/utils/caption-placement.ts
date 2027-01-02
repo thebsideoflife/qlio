@@ -51,3 +51,18 @@ export function burnedCaptionSettings<T extends { enabled: boolean; style: unkno
 export function captionFilesWanted(settings: { delivery?: unknown }): boolean {
   return settings.delivery === "files" || settings.delivery === "both";
 }
+
+/**
+ * Two separate exports of the same cut, each with its own files:
+ *   "standard"        the Export page: captions where Studio puts them, burned in
+ *                     or as files as chosen there
+ *   "youtube_shorts"  Publish to YouTube: YouTube's Shorts rules, whatever the
+ *                     Export page says: captions burned in (YouTube gets no caption
+ *                     tracks) and placed clear of the Shorts player
+ */
+export type RenderTarget = "standard" | "youtube_shorts";
+
+export function captionSettingsForTarget<T extends { enabled: boolean; delivery?: unknown; placement?: unknown }>(settings: T, target: RenderTarget): T {
+  if (target === "youtube_shorts") return { ...settings, delivery: "burned", placement: "shorts" };
+  return { ...settings, placement: "studio" };
+}

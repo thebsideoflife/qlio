@@ -23,7 +23,7 @@ import {
   updateSegmentTitle,
   setCaptionExportChoice,
 } from "@/store/editorSlice";
-import { captionFilesWanted, type CaptionDelivery } from "@/remotion/captionPlacement";
+import { captionFilesWanted, captionSettingsForTarget, type CaptionDelivery } from "@/remotion/captionPlacement";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -215,9 +215,8 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
   );
   // How captions go out (burned in, as files, or both) and where they sit are saved with the
   // cut's caption settings, so Studio, the export and "Publish to YouTube" all agree
-  const captionSettings = studioCaptionSettings;
+  const captionSettings = useMemo(() => captionSettingsForTarget(studioCaptionSettings, "standard"), [studioCaptionSettings]);
   const captionDelivery: CaptionDelivery = studioCaptionSettings.delivery ?? "burned";
-  const captionPlacement = studioCaptionSettings.placement ?? "studio";
   const setCaptionDelivery = useCallback(
     (v: CaptionDelivery) => dispatch(setCaptionExportChoice({ delivery: v })),
     [dispatch],
@@ -2187,24 +2186,9 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
                     ]}
                     disabled={isProcessing}
                   />
-                  {captionDelivery !== "files" && (
-                    <label className="mt-3 flex items-start gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
-                        checked={captionPlacement === "shorts"}
-                        disabled={isProcessing}
-                        onChange={(e) => dispatch(setCaptionExportChoice({ placement: e.target.checked ? "shorts" : "studio" }))}
-                      />
-                      <span>
-                        Place for YouTube Shorts
-                        <span className="block text-xs text-muted-foreground">
-                          Moves captions up and left, clear of YouTube's side buttons and the title at the bottom. Studio's preview shows
-                          where they'll sit.
-                        </span>
-                      </span>
-                    </label>
-                  )}
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Captions sit where Studio puts them. Publish to YouTube Shorts is a separate export with its own rules and files.
+                  </p>
                 </ConfigSection>
 
                 <Separator />
@@ -2336,11 +2320,12 @@ export function ExportPanel({ projectId, onDone }: ExportPanelProps) {
                     : "Prepare folder"}
                 </Button>
               )}
-            {allSelectedRenderedAndFresh && !isProcessing && (
+            {!isProcessing && (
               <YouTubePublishButton
                 projectId={projectId}
                 segmentIds={[...selectedSegmentIds]}
                 disabled={agentRunning}
+                beforeRender={flushProjectForExport}
               />
             )}
             {!isProcessing && (
