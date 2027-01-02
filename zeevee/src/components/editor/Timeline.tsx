@@ -170,6 +170,8 @@ export function Timeline({
   );
   // Set before programmatic scrolls so onScroll doesn't treat them as user scrolls
   const programmaticScrollRef = useRef(false);
+  // Where our own last scroll was sent: its (async) scroll event isn't a user scroll
+  const expectedScrollRef = useRef<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<DragInfo | null>(null);
   const moveHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -605,26 +607,34 @@ export function Timeline({
     };
   }, []);
 
-  // Auto-scroll to keep playhead visible when playing (suppressed while user scrolls manually)
+  // Keep the playhead on screen. While playing, the track pages along with it (paused only while
+  // the user is scrolling by hand); any jump while paused (script click, nudge, lens seek) that
+  // lands off screen centres it.
+  const scrollTrackTo = useCallback((left: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const target = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, left));
+    if (Math.abs(target - el.scrollLeft) < 1) return;
+    programmaticScrollRef.current = true;
+    expectedScrollRef.current = target;
+    el.scrollLeft = target;
+    programmaticScrollRef.current = false;
+  }, []);
   useEffect(() => {
-    if (!scrollRef.current || !isPlaying || userScrollingRef.current) return;
-
-    const scrollContainer = scrollRef.current;
+    const el = scrollRef.current;
+    if (!el || isDragging) return;
     const playheadPx = timeToPx(effectiveCurrentTime);
-    const containerWidth = scrollContainer.clientWidth;
-    const scrollLeft = scrollContainer.scrollLeft;
-
-    const buffer = containerWidth * 0.2;
-    if (playheadPx < scrollLeft + buffer) {
-      programmaticScrollRef.current = true;
-      scrollContainer.scrollLeft = Math.max(0, playheadPx - buffer);
-      programmaticScrollRef.current = false;
-    } else if (playheadPx > scrollLeft + containerWidth - buffer) {
-      programmaticScrollRef.current = true;
-      scrollContainer.scrollLeft = playheadPx - containerWidth + buffer;
-      programmaticScrollRef.current = false;
+    const width = el.clientWidth;
+    const left = el.scrollLeft;
+    const buffer = width * 0.2;
+    if (isPlaying) {
+      if (userScrollingRef.current) return;
+      if (playheadPx < left + buffer) scrollTrackTo(playheadPx - buffer);
+      else if (playheadPx > left + width - buffer) scrollTrackTo(playheadPx - buffer);
+    } else if (playheadPx < left || playheadPx > left + width - 24) {
+      scrollTrackTo(playheadPx - width / 2);
     }
-  }, [effectiveCurrentTime, isPlaying, timeToPx]);
+  }, [effectiveCurrentTime, isPlaying, isDragging, timeToPx, scrollTrackTo]);
 
   // Track which keyframe ID is selected via ref to avoid dependency cycle
   const selectedKfRef = useRef(selectedKeyframeId);
@@ -1754,8 +1764,14 @@ export function Timeline({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onScroll={() => {
-          // Ignore programmatic scrolls (applyZoom, auto-scroll) — only react to user scrolls
+          // Ignore programmatic scrolls (applyZoom, auto-scroll) — only react to user scrolls.
+          // Scroll events arrive after the flag is cleared, so also match our last target.
           if (programmaticScrollRef.current) return;
+          const el = scrollRef.current;
+          if (el && expectedScrollRef.current !== null && Math.abs(el.scrollLeft - expectedScrollRef.current) < 2) {
+            expectedScrollRef.current = null;
+            return;
+          }
           userScrollingRef.current = true;
           if (userScrollTimeoutRef.current)
             clearTimeout(userScrollTimeoutRef.current);

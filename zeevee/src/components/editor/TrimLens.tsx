@@ -179,6 +179,19 @@ export function TrimLens({
     });
   }, [edgeTime, span, totalDuration]);
 
+  // Follow the playhead: when playback or a seek takes it out of the window, bring it back in
+  // (during playback it lands near the left, so it plays across the window; a jump centres it).
+  useEffect(() => {
+    if (draggingRef.current || pointerRef.current) return;
+    setViewStart((v) => {
+      if (currentTime >= v && currentTime <= v + span) return v;
+      const maxStart = Math.max(0, totalDuration - span);
+      const justPast = currentTime > v + span && currentTime - (v + span) < span * 0.25;
+      const next = justPast ? currentTime - span * RECENTER_MARGIN : currentTime - span / 2;
+      return Math.max(0, Math.min(maxStart, next));
+    });
+  }, [currentTime, span, totalDuration]);
+
   useEffect(() => {
     onWindowChange?.(viewStart, viewStart + span);
   }, [viewStart, span, onWindowChange]);
