@@ -298,3 +298,10 @@ if (process.env.PEEK) for (const s of gplan.scenes) console.log("guide", s.start
 if (process.env.PEEK) for (const s of plan.scenes) console.log(s.start.toFixed(1), s.end.toFixed(1), Math.round(s.end - s.start), s.endsOn, s.title, s.flags.join("; "));
 if (process.env.PEEK) console.log(JSON.stringify({ retained: plan.retained, hooks: plan.hookCoverage, sweep: plan.sweep, first: plan.firstHookSec }));
 console.log(`cut-plan: ${checks} checks passed`);
+
+// Condense lands in the upper part of its range: the story gets its room (narrative over quantity)
+check("condense aims high in its range", () => {
+  const p = planCut({ map, cuts, settings: DEFAULT_CUT_SETTINGS, level: 3 });
+  assert.ok(p.retained >= 0.6 && p.retained <= 0.72, `kept ${Math.round(p.retained * 100)}% at Condense`);
+});
+console.log(`cut-plan (keep share): ${checks} checks passed`);

@@ -70,7 +70,7 @@ export interface ShotHoldProxy {
 
 export interface ShotHoldDeps {
   /** Current `framingJob` row, or null when the project is gone. */
-  readJob(): Promise<{ jobId?: string; sporelabsJobId?: string } | null>;
+  readJob(): Promise<{ jobId?: string; sporelabsJobId?: string; proxyFps?: number } | null>;
   /** Guarded on jobId. Resolves false when a newer job owns the row. */
   updateJob(updates: Record<string, unknown>): Promise<boolean>;
   getAsset(): Promise<{ assetId: string; rawKey: string }>;
@@ -86,6 +86,8 @@ export interface ShotHoldDeps {
   ): Promise<ReframeSubmitResponse>;
   getReframe(id: string, opts?: ReframeClientOptions): Promise<ReframeJob>;
   writeResults(keyframesByIndex: Map<number, FramingKeyframe[]>): Promise<void>;
+  /** Move each hold onto its camera cut's first frame (in place). Optional; never throws. */
+  snapToCuts?(keyframesByIndex: Map<number, FramingKeyframe[]>, fps: number): Promise<void>;
   makeFallbackKeyframe(): FramingKeyframe;
   invokeContinuation(input: ShotHoldJobInput): Promise<void>;
   remainingMs(): number;
@@ -327,7 +329,7 @@ export async function runShotHoldFraming(
       `[Framing] SporeLabs reframe ${sporelabsJobId} submitted for job ${jobId}: ` +
         `${request.segments.length} of ${segments.length} segments, fps ${proxy.fps.toFixed(3)}, aspect ${request.source_aspect.toFixed(4)} → ${REFRAME_TARGET_ASPECT}`,
     );
-    if (!(await deps.updateJob({ sporelabsJobId, stage: "queued" }))) {
+    if (!(await deps.updateJob({ sporelabsJobId, stage: "queued", proxyFps: proxy.fps }))) {
       return "superseded";
     }
   } else {
@@ -374,6 +376,11 @@ export async function runShotHoldFraming(
         `[Framing] SporeLabs reframe ${sporelabsJobId} completed: ${holds} holds across ${segments.length} segments` +
           (job.result?.versions ? ` (${JSON.stringify(job.result.versions)})` : ""),
       );
+      // Crop changes exactly on the cut frame (a frame off reads as a stutter)
+      const fps = Number((await deps.readJob())?.proxyFps ?? 0);
+      if (deps.snapToCuts && fps > 0 && deps.remainingMs() > 120_000) {
+        await deps.snapToCuts(keyframes, fps).catch((err) => console.warn("[Framing] snapping holds to cuts failed:", err));
+      }
       await deps.writeResults(keyframes);
       return "completed";
     }

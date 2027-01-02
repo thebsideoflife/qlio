@@ -29,10 +29,11 @@ export const handler: APIGatewayProxyHandler = async (event) => {
         ExpressionAttributeValues: { ":uid": userId },
         // Only fetch the fields we need
         ProjectionExpression:
-          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo, posterUrl, posterChecked, posterLookup, posterRemoved, parentTitleId",
+          "assetId, #s, title, originalName, createdAt, updatedAt, #f, category, showInfo, posterUrl, posterChecked, posterLookup, posterRemoved, parentTitleId, #e",
         ExpressionAttributeNames: {
           "#s": "status",
           "#f": "format",
+          "#e": "error",
         },
       })
     );
@@ -58,6 +59,8 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       posterUrl: typeof item.posterUrl === "string" ? item.posterUrl : null,
       // Joined under another title (shown in that title's group)
       parentTitleId: typeof item.parentTitleId === "string" ? item.parentTitleId : null,
+      // Why processing failed, in words a producer can act on
+      ...(typeof item.error === "string" && /FAILED/i.test(String(item.status)) ? { processingError: item.error.slice(0, 300) } : {}),
       // Done when removed by hand, or the current lookup has run
       posterChecked:
         item.posterRemoved === true ||

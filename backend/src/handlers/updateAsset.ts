@@ -194,6 +194,42 @@ async function resolveParent(
   return { error: "Those titles are nested too deeply", status: 400 };
 }
 
+const FAILED = ["SPLIT_FAILED", "INDEX_FAILED", "FAILED", "failed"];
+const UNFINISHED = ["SPLITTING", "SPLIT_COMPLETE", "INDEXING"];
+
+async function reprocess(assetId: string) {
+  const res = await docClient.send(new GetCommand({ TableName: TABLE_NAME, Key: { assetId } }));
+  const asset = res.Item;
+  if (!asset) return reply(404, { error: "Title not found" });
+  const status = String(asset.status ?? "");
+  const idleMs = Date.now() - Date.parse(String(asset.updatedAt ?? ""));
+  if (!FAILED.includes(status) && !(UNFINISHED.includes(status) && idleMs > 60 * 60 * 1000)) {
+    return reply(409, { error: status === "READY" ? "This title is ready" : "This title is still processing" });
+  }
+  const s3Url = typeof asset.s3VideoUrl === "string" ? asset.s3VideoUrl : "";
+  const key = s3Url.replace(/^s3:\/\/[^/]+\//, "") || (typeof asset.key === "string" ? asset.key : "") || `raw/${assetId}.mp4`;
+  const bucket = /^s3:\/\/([^/]+)\//.exec(s3Url)?.[1] ?? process.env.BUCKET_NAME ?? "";
+  if (!process.env.START_INDEXING_FUNCTION_NAME) return reply(503, { error: "Processing can't be restarted here" });
+  // Start over: no chunks, retries or error from the last attempt
+  await docClient.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { assetId },
+      UpdateExpression: "SET #s = :s, updatedAt = :u REMOVE #e, chunks, pendingChunks, indexRetries, splitAttempts, twelveLabsTaskId",
+      ExpressionAttributeNames: { "#s": "status", "#e": "error" },
+      ExpressionAttributeValues: { ":s": "PROCESSING", ":u": new Date().toISOString() },
+    }),
+  );
+  await new LambdaClient({}).send(
+    new InvokeCommand({
+      FunctionName: process.env.START_INDEXING_FUNCTION_NAME,
+      InvocationType: "Event",
+      Payload: Buffer.from(JSON.stringify({ Records: [{ s3: { bucket: { name: bucket }, object: { key } } }] })),
+    }),
+  );
+  return reply(202, { ok: true });
+}
+
 /**
  * GET  /assets/{assetId}/story-map → { status, error?, map? }
  * POST /assets/{assetId}/story-map → rebuild it (runs in the background)
@@ -419,6 +455,10 @@ export const handler: APIGatewayProxyHandler = async (event) => {
       category?: unknown;
       parentTitleId?: unknown;
     };
+    // Try again: restart processing for a title that failed, or has sat unfinished for an hour
+    if ((body as { reprocess?: unknown }).reprocess === true) {
+      return await reprocess(assetId);
+    }
     // Join: show this title under another one (null takes it back out)
     const hasParent = body.parentTitleId !== undefined;
     let parentTitleId: string | null = null;

@@ -69,6 +69,8 @@ export interface PlanInput {
   longestScene?: number | null;
   /** The title runbook's read: parts to drop, units to keep, cliffhanger lines. */
   guide?: TitleGuide | null;
+  /** Internal: extra share to aim for when a first pass lost some to trims. */
+  aimBoost?: number;
 }
 
 interface Window {
@@ -120,7 +122,27 @@ function lowerBound(arr: number[], x: number): number {
   return lo;
 }
 
+/**
+ * Plan the cut. When trims after the keep stage leave it well under the aim
+ * (openings skipped to the hook, dead air, breaks moved to pauses), plan again
+ * aiming that much higher, so the cut lands in the upper part of its range.
+ */
 export function planCut(input: PlanInput): CutPlan {
+  let plan = planCutOnce(input);
+  const lvl = input.settings.keepLevels.find((l) => l.level === input.level);
+  if (!lvl || lvl.level <= 1) return plan;
+  const aim = lvl.min + (lvl.max - lvl.min) * 0.75;
+  let boost = 0;
+  for (let k = 0; k < 2 && plan.retained < aim - 0.03; k++) {
+    boost += aim - plan.retained;
+    const again = planCutOnce({ ...input, aimBoost: boost });
+    if (again.retained <= plan.retained + 0.005 || again.retained > lvl.max + 0.01) break;
+    plan = again;
+  }
+  return plan;
+}
+
+function planCutOnce(input: PlanInput): CutPlan {
   const { map, settings } = input;
   const S = map.sentences;
   const duration = map.duration;
@@ -128,7 +150,9 @@ export function planCut(input: PlanInput): CutPlan {
   const notes: string[] = [];
   const levels = settings.keepLevels;
   const lvl = levels.find((l) => l.level === input.level) ?? levels[Math.min(1, levels.length - 1)];
-  const aimShare = (lvl.min + lvl.max) / 2;
+  // Narrative over quantity: the range is room to tell the story, not a number to get under. Aim three
+  // quarters of the way up (65% of a 50–70% level), plus whatever a first pass lost to trims after it.
+  const aimShare = Math.min(lvl.max, lvl.min + (lvl.max - lvl.min) * 0.75 + Math.max(0, input.aimBoost ?? 0));
 
   const sIndex = new Map(S.map((s) => [s.id, s.index]));
   const unitOf: number[] = new Array(S.length).fill(0);
@@ -306,6 +330,39 @@ export function planCut(input: PlanInput): CutPlan {
   }
   if (kept / duration > lvl.max + 0.02 && lvl.level > 1) {
     notes.push(`Dropping everything the level allows still keeps ${Math.round((kept / duration) * 100)}%: the rest is core story. Reaching ${lvl.name} would mean cutting story points or core units.`);
+  }
+
+  // ---- 1b. Refill: below the aim, the strongest dropped moments come back ----
+  // Best story first (core before supporting, then strength), preferring units that join kept story
+  // (no new islands). Parts the title runbook dropped come back only when the cut sits under the range.
+  if (kept / duration < aimShare - 0.01 && dropped.length) {
+    const byGuide = (why: string) => why.startsWith("dropped with");
+    const back = dropped
+      .map((d) => ({ d, i: unitIdx.get(d.unit)! }))
+      .filter((x) => x.i !== undefined && !keep[x.i] && contributionOf(map.units[x.i]) !== "plumbing")
+      .sort((a, b) => {
+        const ua = map.units[a.i];
+        const ub = map.units[b.i];
+        const touches = (i: number) => (keep[i - 1] ? 1 : 0) + (keep[i + 1] ? 1 : 0);
+        return (
+          Number(byGuide(a.d.why)) - Number(byGuide(b.d.why)) ||
+          CLASS_ORDER.indexOf(contributionOf(ub)) - CLASS_ORDER.indexOf(contributionOf(ua)) ||
+          ub.strength - ua.strength ||
+          touches(b.i) - touches(a.i)
+        );
+      });
+    let restored = 0;
+    for (const { d, i } of back) {
+      if (kept / duration >= aimShare - 0.01) break;
+      const sec = unitSec(map.units[i]);
+      if ((kept + sec) / duration > lvl.max) continue;
+      if (byGuide(d.why) && kept / duration >= lvl.min) continue;
+      keep[i] = true;
+      kept += sec;
+      restored++;
+      dropped.splice(dropped.indexOf(d), 1);
+    }
+    if (restored) notes.push(`Added back the ${restored} strongest dropped moment${restored === 1 ? "" : "s"}: the story had room up to ${Math.round(lvl.max * 100)}%.`);
   }
 
   // ---- 2. Runs of kept sentences -----------------------------------------

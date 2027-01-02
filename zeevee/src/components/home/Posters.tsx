@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { MoreHorizontal, Plus, Loader2, AlertCircle } from "lucide-react";
 import {
   DropdownMenu,
@@ -51,6 +52,8 @@ export interface TitleActions {
   onChoosePoster: (asset: Asset) => void;
   onSetCategory: (asset: Asset, category: AssetCategory | null) => void;
   onDeleteTitle: (asset: Asset) => void;
+  /** Restart processing for a title that failed or stalled. */
+  onRetry?: (asset: Asset) => void;
   onJoin: (asset: Asset) => void;
   onUnjoin: (asset: Asset) => void;
   /** Name of the title this one is joined under, if any. */
@@ -173,6 +176,11 @@ export function VerticalPoster({
   );
 }
 
+/** Processing ended without a usable title (a failed split or indexing, or a plain failure). */
+function isFailedStatus(status: string | undefined): boolean {
+  return /^(failed|FAILED|SPLIT_FAILED|INDEX_FAILED)$/.test(status ?? "");
+}
+
 const STAGE_LABELS: Record<string, string> = {
   upload: "Uploading",
   transcription: "Transcribing",
@@ -196,13 +204,26 @@ export function TitlePoster({
   titleActions: TitleActions;
 }) {
   const ready = asset.status === "completed" || asset.status === "READY";
-  const failed = asset.status === "failed";
+  const failed = isFailedStatus(asset.status);
+  // Unfinished and untouched for six hours: something stopped, so offer a restart
+  const [now] = useState(() => Date.now());
+  const stalled =
+    !ready &&
+    !failed &&
+    asset.status !== "uploading" &&
+    !!asset.updatedAt &&
+    now - Date.parse(asset.updatedAt) > 6 * 60 * 60 * 1000;
+  const canRetry = (failed || stalled) && !!titleActions.onRetry;
   const progress =
     asset.status === "uploading" && typeof asset.uploadProgress === "number"
       ? asset.uploadProgress
       : asset.processing?.progress;
   const status = failed
-    ? "Processing failed"
+    ? canRetry
+      ? "Processing failed. Click to try again"
+      : "Processing failed"
+    : stalled && canRetry
+      ? "Stalled. Click to try again"
     : ready
       ? "Ready"
       : asset.status === "uploading"
@@ -213,13 +234,14 @@ export function TitlePoster({
     <div className={cn(POSTER_SIZE, "group relative")}>
       <button
         type="button"
-        disabled={!ready || creating}
-        onClick={() => titleActions.onNewVertical(asset)}
+        disabled={(!ready && !canRetry) || creating}
+        onClick={() => (canRetry ? titleActions.onRetry?.(asset) : titleActions.onNewVertical(asset))}
+        title={failed && asset.processingError ? asset.processingError : undefined}
         className={cn(
           "absolute inset-0 flex flex-col justify-between overflow-hidden rounded-lg border p-3 text-left",
           "bg-card transition-transform duration-200 ease-out",
           asset.posterUrl && "text-white border-transparent",
-          ready
+          ready || canRetry
             ? "border-border hover:scale-[1.03] hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
             : "border-dashed border-border cursor-default",
         )}

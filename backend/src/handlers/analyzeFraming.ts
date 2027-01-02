@@ -21,8 +21,10 @@ import { promisify } from "util";
 import * as fs from "fs";
 import { checkAuth } from "../utils/auth";
 import { runShotHoldFraming } from "../services/shot-hold-framing";
+import { snapHoldsToCuts } from "../services/framing-snap";
 import {
   ensureReframeProxy,
+  proxyKeyForAsset,
   runProxyChunk,
   type ProxyChunkPayload,
 } from "../services/reframe-proxy";
@@ -982,6 +984,20 @@ async function executeShotHoldJob(
           jobId,
         ),
       makeFallbackKeyframe,
+      snapToCuts: async (keyframes, fps) => {
+        const { assetId } = await getAssetRecord(projectId);
+        const proxyUrl = await getSignedUrl(s3Client, new GetObjectCommand({ Bucket: BUCKET_NAME, Key: proxyKeyForAsset(assetId) }), { expiresIn: 3600 });
+        const started = Date.now();
+        const r = await snapHoldsToCuts({
+          ffmpeg: process.env.FFMPEG_PATH || "/opt/bin/ffmpeg",
+          proxyUrl,
+          fps,
+          segments,
+          keyframes,
+          deadlineAt: Date.now() + Math.max(0, remainingMs() - 90_000),
+        });
+        console.log(`[Framing] Job ${jobId}: snapped ${r.moved} of ${r.checked} holds onto their cut frames in ${Math.round((Date.now() - started) / 1000)}s`);
+      },
       invokeContinuation: async (next) => {
         const nextPayload: AsyncJobPayload = {
           ...payload,

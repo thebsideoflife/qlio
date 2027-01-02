@@ -375,6 +375,8 @@ resource "aws_lambda_function" "update_asset" {
       TMDB_SECRET_ARN         = aws_secretsmanager_secret.tmdb_api_key.arn
       BUCKET_NAME             = aws_s3_bucket.media.id
       STORY_MAP_FUNCTION_NAME = "${var.project_name}-build-story-map"
+      # "Try again" on a title whose processing failed or stalled
+      START_INDEXING_FUNCTION_NAME = "${var.project_name}-start-indexing"
     })
   }
 }

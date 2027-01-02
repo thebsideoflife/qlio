@@ -324,25 +324,17 @@ async function handleRawVideoUpload(
       duration,
     };
 
-    const invokeResult = await lambdaClient.send(
-      new InvokeCommand({
-        FunctionName: SPLIT_FUNCTION_NAME,
-        InvocationType: "Event", // Async invocation
-        Payload: Buffer.from(JSON.stringify(splitPayload)),
-      }),
-    );
-
-    console.log(`Split function invoked, status: ${invokeResult.StatusCode}`);
-
-    // Update status to indicate splitting is in progress
+    // SPLITTING first: the split can fail within seconds, and its SPLIT_FAILED must not be
+    // overwritten by a late SPLITTING (that left titles on "processing" for good)
     await docClient.send(
       new UpdateCommand({
         TableName: TABLE_NAME,
         Key: { assetId },
         UpdateExpression:
-          "SET #status = :status, s3VideoUrl = :url, updatedAt = :updatedAt",
+          "SET #status = :status, s3VideoUrl = :url, splitStartedAt = :updatedAt, updatedAt = :updatedAt REMOVE #error",
         ExpressionAttributeNames: {
           "#status": "status",
+          "#error": "error",
         },
         ExpressionAttributeValues: {
           ":status": "SPLITTING",
@@ -352,6 +344,15 @@ async function handleRawVideoUpload(
       }),
     );
 
+    const invokeResult = await lambdaClient.send(
+      new InvokeCommand({
+        FunctionName: SPLIT_FUNCTION_NAME,
+        InvocationType: "Event", // Async invocation
+        Payload: Buffer.from(JSON.stringify(splitPayload)),
+      }),
+    );
+
+    console.log(`Split function invoked, status: ${invokeResult.StatusCode}`);
     return;
   }
 

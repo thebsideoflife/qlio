@@ -1,3 +1,4 @@
+import { reprocessAsset } from "@/services/api";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -140,6 +141,15 @@ export default function Dashboard() {
         }
       },
       onDeleteTitle: (asset) => setDeletingTitle(asset),
+      onRetry: async (asset) => {
+        dispatch(updateAssetInStore({ id: asset.id, updates: { status: "PROCESSING", processingError: undefined, updatedAt: new Date().toISOString() } }));
+        try {
+          await reprocessAsset(asset.id);
+        } catch (err) {
+          const e = err as { response?: { data?: { error?: string } } };
+          setActionError(e.response?.data?.error ?? "Couldn't restart processing. Try again.");
+        }
+      },
       onChoosePoster: (asset) => setPosterFor(asset.id),
       onJoin: (asset) => setJoinFor(asset.id),
       onUnjoin: async (asset) => {

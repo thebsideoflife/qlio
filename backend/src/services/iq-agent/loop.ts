@@ -1339,6 +1339,9 @@ function renderPending(
       `**Source:** ${project.facts.title} — ${fmt(project.facts.duration)}`,
       `**Where it's going:** ${brief.medium === "tv" ? "TV (16:9)" : "Phone (9:16)"}`,
       `**How much to keep:** ${keepLine}${why}`,
+      lvl && lvl.level > 1
+        ? `The range is room for the story, not a number to get under: narrative quality comes first, and the low end is not the goal. Land in the upper part of the range (about ${Math.round((lvl.min + (lvl.max - lvl.min) * 0.75) * 100)}%) when the story supports it. Before you finish, go through the dropped units and add back anything that makes the story clearer or stronger, staying under ${Math.round(lvl.max * 100)}%.`
+        : "",
       `**Longest scene:** ${brief.maxSegmentDuration ? fmt(brief.maxSegmentDuration) : "3:00"} (Scenes 1–3 run shorter)`,
       `**Runbook:** ${stampLabel(micro.runbook.stamp)}`,
       "",

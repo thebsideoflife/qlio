@@ -6,7 +6,7 @@
  * about unfinished tasks directly and finishes them with the webhook's own code.
  */
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, ScanCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { TwelveLabs } from "twelvelabs-js";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
@@ -22,7 +22,59 @@ const BUCKET = process.env.BUCKET_NAME;
 const lambda = new LambdaClient({});
 /** Leave the webhook a head start before checking ourselves. */
 const QUIET_MS = 10 * 60 * 1000;
-const WAITING = ["INDEXING", "SPLIT_COMPLETE"];
+const WAITING = ["INDEXING", "SPLIT_COMPLETE", "SPLITTING"];
+/** The split runs in one 15-minute Lambda; long after that, it has stopped. */
+const SPLIT_STALE_MS = 45 * 60 * 1000;
+/** Tries per indexing task (TwelveLabs sometimes fails a task that goes through on a second try). */
+const MAX_INDEX_RETRIES = 2;
+
+const keyOf = (s3Url: unknown) => (typeof s3Url === "string" ? s3Url.replace(/^s3:\/\/[^/]+\//, "") : "");
+
+async function restartIndexing(key: string): Promise<boolean> {
+  if (!START_INDEXING || !BUCKET || !key) return false;
+  await lambda.send(
+    new InvokeCommand({
+      FunctionName: START_INDEXING,
+      InvocationType: "Event",
+      Payload: Buffer.from(JSON.stringify({ Records: [{ s3: { bucket: { name: BUCKET }, object: { key } } }] })),
+    }),
+  );
+  return true;
+}
+
+async function markFailed(assetId: string, status: "SPLIT_FAILED" | "INDEX_FAILED", error: string): Promise<void> {
+  await docClient.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { assetId },
+      UpdateExpression: "SET #s = :s, #e = :e, updatedAt = :u",
+      ExpressionAttributeNames: { "#s": "status", "#e": "error" },
+      ExpressionAttributeValues: { ":s": status, ":e": error, ":u": new Date().toISOString() },
+    }),
+  );
+}
+
+async function bumpRetry(assetId: string, field: string): Promise<void> {
+  await docClient.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { assetId },
+      UpdateExpression: "SET indexRetries.#f = if_not_exists(indexRetries.#f, :z) + :one, updatedAt = :u",
+      ExpressionAttributeNames: { "#f": field },
+      ExpressionAttributeValues: { ":z": 0, ":one": 1, ":u": new Date().toISOString() },
+    }),
+  ).catch(async () => {
+    // No indexRetries map yet
+    await docClient.send(
+      new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { assetId },
+        UpdateExpression: "SET indexRetries = :m, updatedAt = :u",
+        ExpressionAttributeValues: { ":m": { [field]: 1 }, ":u": new Date().toISOString() },
+      }),
+    );
+  });
+}
 
 interface Chunk {
   chunkIndex: number;
@@ -59,10 +111,10 @@ export const handler = async () => {
     const res = await docClient.send(
       new ScanCommand({
         TableName: TABLE_NAME,
-        FilterExpression: "#s IN (:a, :b)",
+        FilterExpression: "#s IN (:a, :b, :c)",
         ExpressionAttributeNames: { "#s": "status" },
-        ExpressionAttributeValues: { ":a": WAITING[0], ":b": WAITING[1] },
-        ProjectionExpression: "assetId, #s, chunks, twelveLabsTaskId, twelveLabsVideoId, updatedAt",
+        ExpressionAttributeValues: { ":a": WAITING[0], ":b": WAITING[1], ":c": WAITING[2] },
+        ProjectionExpression: "assetId, #s, chunks, twelveLabsTaskId, twelveLabsVideoId, updatedAt, s3VideoUrl, splitStartedAt, splitAttempts, indexRetries",
         ExclusiveStartKey: start,
       }),
     );
@@ -79,6 +131,29 @@ export const handler = async () => {
     const assetId = String(asset.assetId);
     if (Date.now() - Date.parse(String(asset.updatedAt ?? "")) < QUIET_MS) continue;
     try {
+      const retries = (asset.indexRetries ?? {}) as Record<string, number>;
+      // A split that stopped (the Lambda timed out or crashed): try it once more, then say it failed
+      if (asset.status === "SPLITTING") {
+        const since = Date.parse(String(asset.splitStartedAt ?? asset.updatedAt ?? ""));
+        if (!(Date.now() - since > SPLIT_STALE_MS)) continue;
+        const attempts = Number(asset.splitAttempts ?? 0);
+        if (attempts < 1 && (await restartIndexing(keyOf(asset.s3VideoUrl)))) {
+          await docClient.send(
+            new UpdateCommand({
+              TableName: TABLE_NAME,
+              Key: { assetId },
+              UpdateExpression: "SET splitAttempts = :n, updatedAt = :u",
+              ExpressionAttributeValues: { ":n": attempts + 1, ":u": new Date().toISOString() },
+            }),
+          );
+          console.log(`[Sweep] ${assetId}: split stalled; restarted`);
+          restarted.push(assetId);
+        } else {
+          await markFailed(assetId, "SPLIT_FAILED", "Splitting the video stopped before it finished. Try again, or re-upload the file.");
+          console.warn(`[Sweep] ${assetId}: split stalled twice; marked failed`);
+        }
+        continue;
+      }
       const chunks = (Array.isArray(asset.chunks) ? asset.chunks : []) as Chunk[];
       if (chunks.length) {
         for (const chunk of chunks.filter((c) => !c.videoId)) {
@@ -106,7 +181,16 @@ export const handler = async () => {
             await handleChunkCompletion({ assetId, chunkIndex: chunk.chunkIndex }, task.videoId, taskId);
             finished.push(`${assetId}#${chunk.chunkIndex}`);
           } else if (task.status === "failed") {
-            console.warn(`[Sweep] ${assetId} chunk ${chunk.chunkIndex}: TwelveLabs task failed`);
+            const field = `chunk${chunk.chunkIndex}`;
+            if ((retries[field] ?? 0) < MAX_INDEX_RETRIES && chunk.s3Key && (await restartIndexing(chunk.s3Key))) {
+              await bumpRetry(assetId, field);
+              console.warn(`[Sweep] ${assetId} chunk ${chunk.chunkIndex}: TwelveLabs task failed; retrying`);
+              restarted.push(`${assetId}#${chunk.chunkIndex}`);
+            } else {
+              await markFailed(assetId, "INDEX_FAILED", `Indexing part ${chunk.chunkIndex + 1} of the video failed at TwelveLabs. Try again.`);
+              console.warn(`[Sweep] ${assetId} chunk ${chunk.chunkIndex}: failed after retries; marked failed`);
+              break;
+            }
           }
         }
       } else if (typeof asset.twelveLabsTaskId === "string") {
@@ -115,6 +199,14 @@ export const handler = async () => {
           console.log(`[Sweep] ${assetId}: ready (webhook never came)`);
           await handleSingleVideoCompletion(assetId, task.videoId ?? String(asset.twelveLabsVideoId ?? ""));
           finished.push(assetId);
+        } else if (task.status === "failed") {
+          if ((retries.video ?? 0) < MAX_INDEX_RETRIES && (await restartIndexing(keyOf(asset.s3VideoUrl)))) {
+            await bumpRetry(assetId, "video");
+            console.warn(`[Sweep] ${assetId}: TwelveLabs task failed; retrying`);
+            restarted.push(assetId);
+          } else {
+            await markFailed(assetId, "INDEX_FAILED", "Indexing the video failed at TwelveLabs. Try again.");
+          }
         }
       }
     } catch (err) {
