@@ -299,9 +299,27 @@ if (process.env.PEEK) for (const s of plan.scenes) console.log(s.start.toFixed(1
 if (process.env.PEEK) console.log(JSON.stringify({ retained: plan.retained, hooks: plan.hookCoverage, sweep: plan.sweep, first: plan.firstHookSec }));
 console.log(`cut-plan: ${checks} checks passed`);
 
-// Condense lands in the upper part of its range: the story gets its room (narrative over quantity)
-check("condense aims high in its range", () => {
+// The range is a ceiling and a floor, not a target: stay inside it and keep the best story
+check("condense stays within its range", () => {
   const p = planCut({ map, cuts, settings: DEFAULT_CUT_SETTINGS, level: 3 });
-  assert.ok(p.retained >= 0.6 && p.retained <= 0.72, `kept ${Math.round(p.retained * 100)}% at Condense`);
+  assert.ok(p.retained >= 0.48 && p.retained <= 0.72, `kept ${Math.round(p.retained * 100)}% at Condense`);
+});
+check("filler never comes back to reach a number", () => {
+  const p = planCut({ map, cuts, settings: DEFAULT_CUT_SETTINGS, level: 3 });
+  const kept = new Set(p.scenes.flatMap((s) => s.units));
+  for (const u of map.units) {
+    const c = u.contribution ?? (u.role === "aside" ? "detour" : null);
+    if ((c === "plumbing" || c === "detour") && kept.has(u.id)) {
+      const hasPoint = map.moments.some((m) => m.storyPoint && map.sentences.findIndex((x) => x.id === m.sentence) >= map.sentences.findIndex((x) => x.id === u.first) && map.sentences.findIndex((x) => x.id === m.sentence) <= map.sentences.findIndex((x) => x.id === u.last));
+      assert.ok(hasPoint, `${u.id} (${c}) kept without a story point`);
+    }
+  }
+});
+check("a story that fits inside the range stays where it lands", () => {
+  // Everything strong and core: nothing to cut, and the level's ceiling is above the whole title
+  const strong = { ...map, units: map.units.map((u) => ({ ...u, contribution: "core" as const, strength: 5 })) };
+  const roomy = { ...DEFAULT_CUT_SETTINGS, keepLevels: DEFAULT_CUT_SETTINGS.keepLevels.map((l) => (l.level === 3 ? { ...l, min: 0.5, max: 1 } : l)) };
+  const p = planCut({ map: strong, cuts, settings: roomy, level: 3 });
+  assert.equal(p.dropped.filter((d) => !/plumbing/.test(d.why)).length, 0, "no strong story is cut just to move toward a number");
 });
 console.log(`cut-plan (keep share): ${checks} checks passed`);

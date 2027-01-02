@@ -1340,7 +1340,7 @@ function renderPending(
       `**Where it's going:** ${brief.medium === "tv" ? "TV (16:9)" : "Phone (9:16)"}`,
       `**How much to keep:** ${keepLine}${why}`,
       lvl && lvl.level > 1
-        ? `The range is room for the story, not a number to get under: narrative quality comes first, and the low end is not the goal. Land in the upper part of the range (about ${Math.round((lvl.min + (lvl.max - lvl.min) * 0.75) * 100)}%) when the story supports it. Before you finish, go through the dropped units and add back anything that makes the story clearer or stronger, staying under ${Math.round(lvl.max * 100)}%.`
+        ? `The range is a ceiling and a floor, not a number to reach: stay within ${Math.round(lvl.min * 100)}–${Math.round(lvl.max * 100)}% and pick the best story. Cut whatever doesn't serve the story at any share (dead air, credits, recaps, detours that go nowhere); keep everything that earns its place. Go under ${Math.round(lvl.max * 100)}% by dropping the weakest moments, and only if you fall under ${Math.round(lvl.min * 100)}%, add back the best dropped story moments. Never add anything just to raise the share; wherever the best story lands inside the range is right.`
         : "",
       `**Longest scene:** ${brief.maxSegmentDuration ? fmt(brief.maxSegmentDuration) : "3:00"} (Scenes 1–3 run shorter)`,
       `**Runbook:** ${stampLabel(micro.runbook.stamp)}`,
